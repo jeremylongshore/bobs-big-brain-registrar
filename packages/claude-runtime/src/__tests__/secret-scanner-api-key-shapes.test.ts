@@ -76,6 +76,14 @@ describe('GitHub token prefixes', () => {
     const identifier = 'github' + u + 'pat' + u + 'rotation_reminder_job';
     expect(ids(`the ${identifier} runs nightly`)).not.toContain('github-token');
   });
+
+  it('does not flag a long snake_case identifier that merely starts github_pat_', () => {
+    // 60+ benign characters after the prefix: a length floor alone would match.
+    const identifier =
+      'github' + u + 'pat' + u + 'rotation_reminder_job_for_every_fine_grained_token_owner_v2';
+    expect(identifier.length - 'github_pat_'.length).toBeGreaterThanOrEqual(50);
+    expect(ids(`the ${identifier} runs nightly`)).not.toContain('github-token');
+  });
 });
 
 describe('hyphen-prefixed keys with a digit', () => {

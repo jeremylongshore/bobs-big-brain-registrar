@@ -20,11 +20,11 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     name: 'GitHub Token',
     // Every GitHub token prefix is underscore-delimited: ghp_ (classic PAT),
     // gho_ (OAuth), ghu_ (user-to-server), ghs_ (server-to-server), ghr_
-    // (refresh), and github_pat_ (fine-grained PAT, 82 characters after the
-    // prefix). The fine-grained form was missing, so a pasted fine-grained PAT
-    // reached the brain unflagged (intent-os bead spine-c67.8). Its 50-character
-    // floor stays clear of snake_case identifiers that merely start `github_pat_`.
-    regex: /gh[pousr]_[A-Za-z0-9_]{36,}|github_pat_[A-Za-z0-9_]{50,}/,
+    // (refresh), and github_pat_ (fine-grained PAT). The fine-grained form was
+    // missing (intent-os bead spine-c67.8). It is matched by its structure:
+    // 22 alphanumerics, `_`, 59 alphanumerics. A length floor alone would also
+    // match a long snake_case identifier that merely starts `github_pat_`.
+    regex: /gh[pousr]_[A-Za-z0-9_]{36,}|github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}/,
     description: 'GitHub personal access, fine-grained, OAuth, app, or refresh token',
   },
   {

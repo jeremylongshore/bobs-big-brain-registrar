@@ -69,7 +69,7 @@ describe('scanForDisclosure — gitleaks-class secrets (hard-fail)', () => {
         '_pat_' +
         'A1b2C3d4E5f6G7h8J9k0Lm' +
         '_' +
-        'N1o2P3q4R5'.repeat(6) +
+        'N1o2P3q4R5'.repeat(5) +
         'S6t7U8v9W',
     ],
     ['GitLab PAT', 'glpat-' + 'abcdefghij1234567890'],
@@ -96,6 +96,12 @@ describe('scanForDisclosure — gitleaks-class secrets (hard-fail)', () => {
     ).toBeNull();
     expect(scanForDisclosure('we use sha256 hashing for content addresses')).toBeNull();
     expect(scanForDisclosure('git push origin main')).toBeNull();
+  });
+
+  it('does NOT flag a long snake_case identifier that merely starts github_pat_', () => {
+    const identifier =
+      'github' + '_pat_' + 'rotation_reminder_job_for_every_fine_grained_token_owner_v2';
+    expect(scanForDisclosure(`the ${identifier} runs nightly`)).toBeNull();
   });
 });
 
