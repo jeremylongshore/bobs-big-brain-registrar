@@ -35,16 +35,19 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     // brain-ingest door cannot drift apart:
     //   - `\b` before the prefix: the `sk-` inside `task-`, `risk-` or `desk-`
     //     (and inside `Task-Based` once the stripped view glues words) is not a key.
-    //   - a digit somewhere in the body (lookahead bounded to the token): real
-    //     keys are random and carry one; prose such as `sk-BasedGameplay` does not.
+    //   - a digit within the first 256 body characters: real keys are random and
+    //     carry one early; prose such as `sk-BasedGameplay` does not. The window
+    //     is bounded so a long run of repeated prefixes (`sk-sk-sk-…`) costs at
+    //     most 256 steps per occurrence instead of a full rescan (no quadratic
+    //     blow-up on untrusted candidate text).
     //   - `-` and `_` in the body, so segmented keys (`sk-proj-…`, `sk-ant-api03-…`)
     //     match instead of stopping at the second hyphen.
     //   - `pk-` alongside `sk-`, as in the gate.
     // The whitespace-stripped view drops the leading `\b` (it glues words, so a
     // boundary there means nothing) and judges the boundary on the SOURCE via
     // `requiresSourceToken` instead — see `scanNewlineCollapsed`.
-    // Linear time: one bounded-class lookahead per prefix occurrence.
-    regex: /\b(?:sk|pk)-(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{20,}/,
+    // Linear time: one lookahead of at most 256 characters per prefix occurrence.
+    regex: /\b(?:sk|pk)-(?=[A-Za-z0-9_-]{0,255}[0-9])[A-Za-z0-9_-]{20,}/,
     description: 'API key with sk-/pk- prefix (OpenAI, Anthropic, Stripe, etc.)',
     // Joining prose must not turn the suffix of `task-` / `risk-` into a key.
     requiresSourceToken: true,
@@ -56,7 +59,7 @@ export const SECRET_PATTERNS: SecretPattern[] = [
     // real Slack token carries numeric workspace/user ids. No `\b` here: the
     // line-wrap-joined view glues the previous line's last word onto the prefix,
     // and a boundary would hide a genuinely wrapped token.
-    regex: /xox[bpras]-(?=[0-9A-Za-z-]*[0-9])[0-9A-Za-z-]{10,}/,
+    regex: /xox[bpras]-(?=[0-9A-Za-z-]{0,255}[0-9])[0-9A-Za-z-]{10,}/,
     description: 'Slack bot, user, or app token',
     lineWrapOnly: true,
   },

@@ -119,3 +119,27 @@ describe('ordinary hyphenated prose', () => {
     expect(ids('Ta\nsk- Based Gameplay Mechanics Overview')).toEqual([]);
   });
 });
+
+describe('API-key digit lookahead stays linear on adversarial input', () => {
+  // A run of repeated prefixes with no digit made the old unbounded lookahead
+  // rescan the whole remaining run at every prefix: quadratic in the length.
+  // The bounded window (256 chars) keeps each attempt constant-cost.
+  const run = (prefix: string): string => `${prefix}${h}`.repeat(40_000);
+
+  it.each([['sk'], ['pk'], ['xoxb']])(
+    'scans a 40k-occurrence %s- run quickly and finds nothing',
+    (prefix) => {
+      const text = run(prefix);
+      const started = performance.now();
+      const found = ids(text);
+      const elapsed = performance.now() - started;
+      expect(found).toEqual([]);
+      expect(elapsed).toBeLessThan(2_000);
+    },
+  );
+
+  it('still catches a key whose first digit sits at the end of the window', () => {
+    const late = `sk${h}${'a'.repeat(255)}7${'b'.repeat(10)}`;
+    expect(ids(`token ${late} end`)).toContain('generic-api-key');
+  });
+});
