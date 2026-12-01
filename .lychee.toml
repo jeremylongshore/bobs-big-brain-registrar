@@ -57,14 +57,11 @@ exclude = [
   "^https?://github\\.com/[^/]+/[^/]+/discussions",
 ]
 
-# GitHub intermittently answers CI runners' requests for /blob/ web pages with
-# 503 (main and #478 runs on 2026-12-01; passing GITHUB_TOKEN did not help,
-# because lychee sends it only to the API). Check the same path at the same
-# ref through raw.githubusercontent.com instead: a real existence check. For a
-# SHA-pinned link that is the file at that commit; for a branch or tag link it
-# is the ref's current head, as with the blob page. A `#L54` anchor is dropped;
-# anchors were not checked before either, since include_fragments is not set.
-# The gate now also depends on raw.githubusercontent.com being reachable.
+# github.com /blob/ pages intermittently returned 503 to CI runners on
+# 2026-12-01 (Docs Quality runs 46762896595 on main, 46770450973 on #480 with
+# GITHUB_TOKEN set). Blob links are checked through raw.githubusercontent.com
+# instead, which still 404s on a missing file. The `#L…` anchor is dropped, and
+# for a ref that contains `/` the ref/path split may differ from the web page.
 remap = [
   "^https://github\\.com/([^/]+)/([^/]+)/blob/([^#?]+)(?:[#?].*)?$ https://raw.githubusercontent.com/$1/$2/$3",
 ]
