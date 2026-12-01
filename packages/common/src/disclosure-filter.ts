@@ -88,8 +88,11 @@ export const PII_PATTERN =
 export const SECRET_PATTERNS: readonly RegExp[] = [
   // AWS access key id
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
-  // GitHub tokens (PAT classic/fine-grained, OAuth, app, refresh)
+  // GitHub tokens (PAT classic, OAuth, user/server app, refresh)
   /\bgh[pousr]_[0-9A-Za-z]{36,255}\b/,
+  // GitHub fine-grained PAT (`github_pat_` + 82 chars). Was missing: the line
+  // above never matched it despite claiming to (intent-os bead spine-c67.8).
+  /\bgithub_pat_[0-9A-Za-z_]{50,255}\b/,
   // GitLab personal access token
   /\bglpat-[0-9A-Za-z_-]{20,22}\b/,
   // Slack token

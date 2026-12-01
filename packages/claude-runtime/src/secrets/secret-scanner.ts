@@ -242,14 +242,27 @@ function scanNewlineCollapsed(
   // the map and each source slice.
   const stripped = mappedWhitespace(content, false);
   const offsets = stripped.offsets;
+  // Stripping whitespace glues words together, so a leading `\b` in a
+  // source-token pattern would hide a genuinely wrapped key that follows a word
+  // on the previous line (`The key is\nsk-…`). Scan the stripped text without
+  // it; the source-token predicate below judges the prefix against the ORIGINAL
+  // text instead (a letter before it rejects, unless the rejoined source token is
+  // itself a complete key), using the pattern's full regex.
+  const originals = new Map(stillUnmatched.map((p) => [p.id, p]));
+  const strippedPatterns = stillUnmatched.map((p) =>
+    p.requiresSourceToken && p.regex.source.startsWith('\\b')
+      ? { ...p, regex: new RegExp(p.regex.source.slice(2), p.regex.flags) }
+      : p,
+  );
   scanFlat(
     stripped.text,
-    stillUnmatched,
+    strippedPatterns,
     matches,
     (index, _length, pattern) => sourceLocation(index, pattern, offsets),
     undefined,
     undefined,
-    (pattern, match) => {
+    (strippedPattern, match) => {
+      const pattern = originals.get(strippedPattern.id) ?? strippedPattern;
       if (!acceptedContext(pattern, match, offsets)) return false;
       if (!pattern.requiresSourceToken) return true;
       const start = offsets[match.index];

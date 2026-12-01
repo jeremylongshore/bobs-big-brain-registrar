@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { scanForSecrets } from '../secrets/secret-scanner.js';
 
-const key = 'sk-' + 'TESTONLY'.repeat(5);
+const key = 'sk-' + 'TEST0NLY'.repeat(5);
 const hasApiKey = (text: string) =>
   scanForSecrets(text).some((match) => match.patternId === 'generic-api-key');
 
@@ -45,8 +45,12 @@ describe('whitespace-stripped API keys preserve source token boundaries', () => 
     expect(hasApiKey(`identifier${key.slice(0, 12)}\n${key.slice(12)}`)).toBe(true);
   });
 
-  it('keeps an ambiguous wrapped prose prefix suspicious rather than hiding line-start keys', () => {
-    expect(hasApiKey('ta\nsk-Based Gameplay improves player feedback and progression')).toBe(true);
+  it('keeps an ambiguous wrapped prefix suspicious rather than hiding line-start keys', () => {
+    expect(hasApiKey('ta\nsk-Based2 Gameplay improves player feedback and progression')).toBe(true);
+  });
+
+  it('passes the same wrapped prose once it carries no digit (spine-c67.8)', () => {
+    expect(hasApiKey('ta\nsk-Based Gameplay improves player feedback and progression')).toBe(false);
   });
 
   it('accepts a genuinely wrapped token followed by ordinary prose', () => {

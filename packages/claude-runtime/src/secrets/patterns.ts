@@ -18,21 +18,45 @@ export const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'github-token',
     name: 'GitHub Token',
-    regex: /gh[pousr]_[A-Za-z0-9_]{36,}/,
-    description: 'GitHub personal access token, OAuth, or app token',
+    // Every GitHub token prefix is underscore-delimited: ghp_ (classic PAT),
+    // gho_ (OAuth), ghu_ (user-to-server), ghs_ (server-to-server), ghr_
+    // (refresh), and github_pat_ (fine-grained PAT, 82 characters after the
+    // prefix). The fine-grained form was missing, so a pasted fine-grained PAT
+    // reached the brain unflagged (intent-os bead spine-c67.8). Its 50-character
+    // floor stays clear of snake_case identifiers that merely start `github_pat_`.
+    regex: /gh[pousr]_[A-Za-z0-9_]{36,}|github_pat_[A-Za-z0-9_]{50,}/,
+    description: 'GitHub personal access, fine-grained, OAuth, app, or refresh token',
   },
   {
     id: 'generic-api-key',
-    name: 'Generic API Key (sk-*)',
-    regex: /sk-[A-Za-z0-9]{20,}/,
-    description: 'API key with sk- prefix (OpenAI, Stripe, etc.)',
+    name: 'Generic API Key (sk-*/pk-*)',
+    // Mirrors the C8 disclosure gate's api-key rule (intent-os
+    // ops/disclosure-policy/policy.py, bead spine-c67.8) so the two sides of the
+    // brain-ingest door cannot drift apart:
+    //   - `\b` before the prefix: the `sk-` inside `task-`, `risk-` or `desk-`
+    //     (and inside `Task-Based` once the stripped view glues words) is not a key.
+    //   - a digit somewhere in the body (lookahead bounded to the token): real
+    //     keys are random and carry one; prose such as `sk-BasedGameplay` does not.
+    //   - `-` and `_` in the body, so segmented keys (`sk-proj-…`, `sk-ant-api03-…`)
+    //     match instead of stopping at the second hyphen.
+    //   - `pk-` alongside `sk-`, as in the gate.
+    // The whitespace-stripped view drops the leading `\b` (it glues words, so a
+    // boundary there means nothing) and judges the boundary on the SOURCE via
+    // `requiresSourceToken` instead — see `scanNewlineCollapsed`.
+    // Linear time: one bounded-class lookahead per prefix occurrence.
+    regex: /\b(?:sk|pk)-(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{20,}/,
+    description: 'API key with sk-/pk- prefix (OpenAI, Anthropic, Stripe, etc.)',
     // Joining prose must not turn the suffix of `task-` / `risk-` into a key.
     requiresSourceToken: true,
   },
   {
     id: 'slack-token',
     name: 'Slack Token',
-    regex: /xox[bpras]-[0-9A-Za-z-]{10,}/,
+    // A required digit matches the C8 gate's api-key rule (spine-c67.8): every
+    // real Slack token carries numeric workspace/user ids. No `\b` here: the
+    // line-wrap-joined view glues the previous line's last word onto the prefix,
+    // and a boundary would hide a genuinely wrapped token.
+    regex: /xox[bpras]-(?=[0-9A-Za-z-]*[0-9])[0-9A-Za-z-]{10,}/,
     description: 'Slack bot, user, or app token',
     lineWrapOnly: true,
   },

@@ -63,6 +63,15 @@ describe('scanForDisclosure — gitleaks-class secrets (hard-fail)', () => {
   it.each([
     ['AWS access key id', 'export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE'],
     ['GitHub PAT', 'token ghp_' + '1234567890abcdefghijklmnopqrstuvwxyz12'],
+    [
+      'GitHub fine-grained PAT',
+      'token github' +
+        '_pat_' +
+        'A1b2C3d4E5f6G7h8J9k0Lm' +
+        '_' +
+        'N1o2P3q4R5'.repeat(6) +
+        'S6t7U8v9W',
+    ],
     ['GitLab PAT', 'glpat-' + 'abcdefghij1234567890'],
     ['Slack token', 'xoxb-' + '1234567890-abcdefghijklmnop'],
     ['Stripe live key', 'sk_live_' + 'abcdefghijklmnopqrstuvwx'],
