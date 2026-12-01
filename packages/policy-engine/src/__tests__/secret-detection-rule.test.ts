@@ -56,7 +56,7 @@ describe('evaluateSecretDetection', () => {
   });
 
   it('detects generic API keys (sk-*)', () => {
-    const content = 'api_key: sk-abcdefghijklmnopqrstuvwxyz';
+    const content = 'api_key: sk-abcdefghij1234567890klmnop';
     const candidate = makeCandidate({ content });
     const rule = makeRule();
     const result = evaluateSecretDetection(candidate, rule, makeContext(candidate));
@@ -64,10 +64,22 @@ describe('evaluateSecretDetection', () => {
     expect(result.reason).toContain('generic-api-key');
   });
 
+  it('rejects a fine-grained GitHub PAT (spine-c67.8)', () => {
+    const body = 'A1b2C3d4E5f6G7h8J9k0'.repeat(5);
+    const token = 'github' + '_pat_' + body.slice(0, 22) + '_' + body.slice(22, 81);
+    const candidate = makeCandidate({ content: `pasted ${token} by accident` });
+    const result = evaluateSecretDetection(candidate, makeRule(), makeContext(candidate));
+    expect(result.outcome).toBe('fail');
+    expect(result.reason).toContain('github-token');
+    expect(result.reason).not.toContain(body.slice(0, 22));
+  });
+
   it.each([
     'Task-Based Gameplay improves player feedback and progression',
     'risk-level classification needs careful handling',
     'per-task-family evaluation measures generalization',
+    's' + 'k-BasedGameplay is the worked example in the scanner note',
+    'the Ask-Me-Anything thread and the desk-booking flow',
   ])('passes multiline prose without a manufactured key: %s', (prose) => {
     const candidate = makeCandidate({ content: `${prose}\nNext section covers evaluation.` });
     expect(evaluateSecretDetection(candidate, makeRule(), makeContext(candidate)).outcome).toBe(
@@ -76,7 +88,7 @@ describe('evaluateSecretDetection', () => {
   });
 
   it('rejects a real split key after benign joined-word prose without leaking its value', () => {
-    const key = 'sk-' + 'TESTONLY'.repeat(5);
+    const key = 'sk-' + 'TEST0NLY'.repeat(5);
     const candidate = makeCandidate({
       content: `Task-Based Gameplay improves player feedback and progression\nThe key is ${key.slice(0, 12)}\n${key.slice(12)}`,
     });
@@ -87,7 +99,7 @@ describe('evaluateSecretDetection', () => {
   });
 
   it('rejects a horizontally fragmented key starting after an unrelated prose line', () => {
-    const key = 'sk-' + 'TESTONLY'.repeat(5);
+    const key = 'sk-' + 'TEST0NLY'.repeat(5);
     const candidate = makeCandidate({
       content: `Unrelated preceding prose\n${key.slice(0, 12)} ${key.slice(12)}`,
     });
@@ -147,7 +159,7 @@ describe('evaluateSecretDetection', () => {
     { id: 'env-secret', prefix: 'TOKEN=' },
     { id: 'slack-token', prefix: 'xox' + 'b-' },
   ])('rejects a genuinely wrapped $id without exposing the value', ({ id, prefix }) => {
-    const payload = 'TESTONLY'.repeat(5);
+    const payload = 'TEST0NLY'.repeat(5);
     const candidate = makeCandidate({
       content: `${prefix}${payload.slice(0, 4)}\n    ${payload.slice(4)} and more text.`,
     });

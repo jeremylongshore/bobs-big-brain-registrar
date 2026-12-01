@@ -68,7 +68,7 @@ describe('Heroku UUID source-associated context', () => {
   });
   it('does not spend the decode budget again on repeated context-sensitive blobs', () => {
     const blob = Buffer.from(uuid).toString('base64');
-    const key = 'sk-' + 'TESTONLY'.repeat(5);
+    const key = 'sk-' + 'TEST0NLY'.repeat(5);
     const wrappedKey = Buffer.from(key).toString('base64');
     const content = `${`Request ${blob}\n`.repeat(100)}real blob ${wrappedKey}`;
     expect(
@@ -139,7 +139,7 @@ describe('Heroku UUID source-associated context', () => {
   });
 
   it('preserves unrelated context-free secret detection', () => {
-    const key = 'sk-' + 'TESTONLY'.repeat(5);
+    const key = 'sk-' + 'TEST0NLY'.repeat(5);
     const result = scanForSecrets(`API guide\nrequest ${uuid}\n${key}`);
     expect(result.some((m) => m.patternId === hero)).toBe(false);
     expect(result.some((m) => m.patternId === 'generic-api-key')).toBe(true);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { scanForSecrets } from '../secrets/secret-scanner.js';
 
-const payload = 'TESTONLY'.repeat(5);
+const payload = 'TEST0NLY'.repeat(5);
 const families = [
   { id: 'env-secret', prefix: 'TOKEN=' },
   { id: 'slack-token', prefix: 'xox' + 'b-' },

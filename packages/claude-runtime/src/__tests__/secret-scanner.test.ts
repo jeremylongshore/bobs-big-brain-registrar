@@ -23,7 +23,7 @@ describe('scanForSecrets', () => {
   });
 
   it('detects generic API keys (sk-*)', () => {
-    const content = 'api_key: sk-abcdefghijklmnopqrstuvwxyz';
+    const content = 'api_key: sk-abcdefghij1234567890klmnop';
     const matches = scanForSecrets(content);
     expect(matches.some((m) => m.patternId === 'generic-api-key')).toBe(true);
   });
