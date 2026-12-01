@@ -58,6 +58,15 @@ exclude = [
 ]
 
 # Authoritative cache for repeated runs.
+# GitHub answers CI runners' requests for /blob/ web pages with 503 (seen on
+# main and every PR on 2026-12-01; a GITHUB_TOKEN does not help, because lychee
+# only sends it to the API). Check the same file at the same commit through
+# raw.githubusercontent.com instead. This is still a real existence check, and
+# for a commit-pinned link it is a stricter one. A line anchor (#L54) is
+# dropped, because the raw host has no anchors.
+remap = [
+  "^https://github\\.com/([^/]+)/([^/]+)/blob/([^#?]+)(?:[#?].*)?$ https://raw.githubusercontent.com/$1/$2/$3",
+]
 cache = true
 max_cache_age = "1d"
 
