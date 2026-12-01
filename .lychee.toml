@@ -57,6 +57,14 @@ exclude = [
   "^https?://github\\.com/[^/]+/[^/]+/discussions",
 ]
 
+# github.com /blob/ pages intermittently returned 503 to CI runners on
+# 2026-12-01 (Docs Quality runs 46762896595 on main, 46770450973 on #480 with
+# GITHUB_TOKEN set). Blob links are checked through raw.githubusercontent.com
+# instead, which still 404s on a missing file. The `#L…` anchor is dropped, and
+# for a ref that contains `/` the ref/path split may differ from the web page.
+remap = [
+  "^https://github\\.com/([^/]+)/([^/]+)/blob/([^#?]+)(?:[#?].*)?$ https://raw.githubusercontent.com/$1/$2/$3",
+]
 # Authoritative cache for repeated runs.
 cache = true
 max_cache_age = "1d"
