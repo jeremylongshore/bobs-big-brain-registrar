@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { scanForSecrets } from '../secrets/secret-scanner.js';
 
 /**
- * API-key shapes shared with the C8 disclosure gate's api-key rule (intent-os
- * ops/disclosure-policy/policy.py, bead spine-c67.8), so the two sides of the
- * brain-ingest door agree:
- *   - every GitHub token prefix is caught, including fine-grained `github_pat_`;
+ * API-key shapes copied from the C8 disclosure gate's api-key rule as reviewed in
+ * intent-os#1004 (ops/disclosure-policy/policy.py, bead spine-c67.8). These tests
+ * pin this side only; parity with the gate is not checked mechanically:
+ *   - the six GitHub token prefixes are caught, including fine-grained `github_pat_`;
  *   - `sk-` / `pk-` / `xox*-` keys that carry a digit are caught;
  *   - ordinary hyphenated prose passes in the per-line view AND in the
  *     whitespace-stripped view of the newline-collapsed pass.

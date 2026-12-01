@@ -30,13 +30,15 @@ export const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'generic-api-key',
     name: 'Generic API Key (sk-*/pk-*)',
-    // Mirrors the C8 disclosure gate's api-key rule (intent-os
-    // ops/disclosure-policy/policy.py, bead spine-c67.8) so the two sides of the
-    // brain-ingest door cannot drift apart:
+    // Copies the shape of the C8 disclosure gate's api-key rule as reviewed in
+    // intent-os#1004 (ops/disclosure-policy/policy.py, bead spine-c67.8). The two
+    // are separate copies; nothing enforces parity mechanically, so change both:
     //   - `\b` before the prefix: the `sk-` inside `task-`, `risk-` or `desk-`
     //     (and inside `Task-Based` once the stripped view glues words) is not a key.
-    //   - a digit within the first 256 body characters: real keys are random and
-    //     carry one early; prose such as `sk-BasedGameplay` does not. The window
+    //   - a digit within the first 256 body characters: a heuristic. Random keys
+    //     almost always carry one early; prose such as `sk-BasedGameplay` does
+    //     not. A key with no digit in that window is deliberately not matched here
+    //     (the common disclosure filter's broader `sk-` rule still redacts it). The window
     //     is bounded so a long run of repeated prefixes (`sk-sk-sk-…`) costs at
     //     most 256 steps per occurrence instead of a full rescan (no quadratic
     //     blow-up on untrusted candidate text).
@@ -55,8 +57,9 @@ export const SECRET_PATTERNS: SecretPattern[] = [
   {
     id: 'slack-token',
     name: 'Slack Token',
-    // A required digit matches the C8 gate's api-key rule (spine-c67.8): every
-    // real Slack token carries numeric workspace/user ids. No `\b` here: the
+    // A required digit copies the C8 gate's api-key rule (spine-c67.8). Slack
+    // token shapes we know of carry numeric workspace/user ids; a digit-free
+    // `xox*-` string is treated as prose here. No `\b` here: the
     // line-wrap-joined view glues the previous line's last word onto the prefix,
     // and a boundary would hide a genuinely wrapped token.
     regex: /xox[bpras]-(?=[0-9A-Za-z-]{0,255}[0-9])[0-9A-Za-z-]{10,}/,
