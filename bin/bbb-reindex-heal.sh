@@ -4,15 +4,24 @@
 # The qmd index is derived state. This wrapper is safe to run after a compile or
 # from a user systemd timer: it probes known-positive controls, reindexes once
 # when the probe is unhealthy, and exits non-zero if the final probe is still
-# unhealthy. notify-lib owns the two-marker liveness contract and failure page.
+# unhealthy. The runtime library (intent-runtime.sh) owns the two-marker
+# liveness contract and failure page.
 set -euo pipefail
 umask 077
 
 export PATH="${HOME}/.local/bin:${HOME}/.bun/bin:${HOME}/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
 
-NOTIFY_LIB="${BBB_NOTIFY_LIB:-$HOME/bin/lib/notify-lib.sh}"
+# The estate's dev-box runtime library is intent-runtime.sh; notify-lib.sh is the
+# retired name for the same arm_fail_trap contract and is kept only as a fallback.
+if [[ -n "${BBB_NOTIFY_LIB:-}" ]]; then
+  NOTIFY_LIB="$BBB_NOTIFY_LIB"
+elif [[ -r "$HOME/bin/lib/intent-runtime.sh" ]]; then
+  NOTIFY_LIB="$HOME/bin/lib/intent-runtime.sh"
+else
+  NOTIFY_LIB="$HOME/bin/lib/notify-lib.sh"
+fi
 if [[ ! -r "$NOTIFY_LIB" ]]; then
-  echo "bbb-reindex-heal: notify-lib is missing or unreadable: $NOTIFY_LIB" >&2
+  echo "bbb-reindex-heal: runtime library is missing or unreadable: $NOTIFY_LIB" >&2
   exit 1
 fi
 # shellcheck disable=SC1090
