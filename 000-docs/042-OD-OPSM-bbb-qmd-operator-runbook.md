@@ -75,17 +75,28 @@ that promoted memories are searchable, so the Registrar ships
 `bin/bbb-reindex-heal.sh`. It runs the known-positive canary with `--heal` for
 both `intent-solutions` and `local`, using the pinned workspace qmd binary when
 available and requiring qmd `2.5.3`. It exits non-zero if either tenant is still unhealthy after one
-reindex attempt; `notify-lib` turns that failure into a `bbb-reindex-heal`
+reindex attempt; the runtime library (`~/bin/lib/intent-runtime.sh`, formerly `notify-lib.sh`) turns that failure into a `bbb-reindex-heal`
 failure page and maintains the `.beat`/`.ok` liveness markers.
 
-Install the wrapper to `~/bin` from a reviewed Registrar checkout and ensure
-the adapter has been built:
+Scheduled jobs must run a deployed copy of reviewed main, never the working
+checkout (the script's `REGISTRAR_ROOT` default). On the dev box the deployed
+Registrar is the detached worktree `~/.local/lib/bbb/registrar-main` with its
+adapter built, and `~/bin/bbb-reindex-heal.sh` is a two-line shim into it:
 
 ```bash
-install -m 0755 bin/bbb-reindex-heal.sh ~/bin/bbb-reindex-heal.sh
-pnpm --filter @qmd-team-intent-kb/qmd-adapter... build
+cat > ~/bin/bbb-reindex-heal.sh <<'SHIM'
+#!/usr/bin/env bash
+export BBB_REGISTRAR_ROOT="${BBB_REGISTRAR_ROOT:-$HOME/.local/lib/bbb/registrar-main}"
+exec "$BBB_REGISTRAR_ROOT/bin/bbb-reindex-heal.sh" "$@"
+SHIM
+chmod 0755 ~/bin/bbb-reindex-heal.sh
 TEAMKB_BASE_PATH="$HOME/.teamkb" ~/bin/bbb-reindex-heal.sh
 ```
+
+The teamkb nightly compile runs this as its post-compile gate and fails the
+night when it is missing. The staleness half of the canary only clears when
+govern records index completion (`markIndexed`), which local-mode govern does
+from bobs-big-brain-plugin #103 onward.
 
 The user timer templates are `scripts/systemd/bbb-reindex-heal.{service,timer}`.
 Mission Control owns installation and enablement after the compile window; the
