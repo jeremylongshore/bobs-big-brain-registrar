@@ -155,8 +155,8 @@ importers:
   apps/curator:
     dependencies:
       '@intentsolutions/core':
-        specifier: ^0.11.1
-        version: 0.11.1
+        specifier: ^0.12.1
+        version: 0.12.1
       '@qmd-team-intent-kb/claude-runtime':
         specifier: workspace:*
         version: link:../../packages/claude-runtime
@@ -1080,8 +1080,8 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  '@intentsolutions/core@0.11.1':
-    resolution: {integrity: sha512-XimT28dIjiNXCS9BIxKGAXYoPAIBsZ2pIgqvYUWcXXHD7MhAhUoJthI+TL03Jk6N4q9/TZumXW3huQSVOYutYg==}
+  '@intentsolutions/core@0.12.1':
+    resolution: {integrity: sha512-aV1kyOtHFhrZgcjlDo0u89GFVXAx6HB8I8CMTUh4pTDe5/d40xPPulSaEIQmnLGnEuZodwsTdr+1+VoLCGeFKA==}
     engines: {node: '>=20.0.0', pnpm: '>=9.0.0'}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
@@ -1677,6 +1677,7 @@ packages:
   '@tinyhttp/content-disposition@2.2.4':
     resolution: {integrity: sha512-5Kc5CM2Ysn3vTTArBs2vESUt0AQiWZA86yc1TI3B+lxXmtEq133C1nxXNOgnzhrivdPZIh3zLj5gDnZjoLL5GA==}
     engines: {node: '>=12.17.0'}
+    deprecated: No longer maintained. Use content-disposition@3 instead.
 
   '@tobilu/qmd@2.5.3':
     resolution: {integrity: sha512-wUKc4pSPDbgs7mV7JYE8/Qj1pNXXatJFV8byTT/T3yLaoAXheFtWu0BgSWwoWGhRkMmxl5Qyitt66NHgbMyeBA==}
@@ -4786,7 +4787,7 @@ snapshots:
 
   '@intentsolutions/audit-harness@2.0.0': {}
 
-  '@intentsolutions/core@0.11.1':
+  '@intentsolutions/core@0.12.1':
     dependencies:
       zod: 4.6.7
 
