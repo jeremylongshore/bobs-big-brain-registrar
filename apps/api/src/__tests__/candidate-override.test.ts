@@ -64,6 +64,23 @@ describe('R8 — candidate intake server-side override', () => {
       expect(out.metadata.proposedByRole).toBe('member');
     });
 
+    it('stamps an agent-flagged token as an ai author, a person token as human (gy905.11)', () => {
+      const agent = applyIntakeOverrides(forged(), {
+        actor: 'catalyst-lessons',
+        role: 'member',
+        tenants: ['team-secure'],
+        agent: true,
+      });
+      expect(agent.author).toEqual({ type: 'ai', id: 'catalyst-lessons' });
+      const person = applyIntakeOverrides(forged(), {
+        actor: 'mia',
+        role: 'member',
+        tenants: ['team-secure'],
+        agent: false,
+      });
+      expect(person.author).toEqual({ type: 'human', id: 'mia' });
+    });
+
     it('preserves an ADMIN’s asserted trust but still stamps identity, tenant, and marker', () => {
       const out = applyIntakeOverrides(forged(), {
         actor: 'adam',
@@ -126,6 +143,7 @@ describe('R8 — candidate intake server-side override', () => {
   describe('POST /api/candidates (authenticated)', () => {
     const MEMBER = 'mia-member-token';
     const ADMIN = 'adam-admin-token';
+    const AGENT = 'catalyst-lessons-agent-token';
 
     let db: Database.Database;
     let app: FastifyInstance;
@@ -142,6 +160,13 @@ describe('R8 — candidate intake server-side override', () => {
         tokens: [
           { token: MEMBER, actor: 'mia', role: 'member', tenants: ['team-secure'] },
           { token: ADMIN, actor: 'adam', role: 'admin', tenants: ['team-secure'] },
+          {
+            token: AGENT,
+            actor: 'catalyst-lessons',
+            role: 'member',
+            agent: true,
+            tenants: ['team-secure'],
+          },
         ],
       });
       await app.ready();
@@ -203,6 +228,34 @@ describe('R8 — candidate intake server-side override', () => {
       expect(details['contentHash']).toBe(computeContentHash(content));
       expect(details['tenantId']).toBe('team-secure');
       expect(details['proposedByRole']).toBe('member');
+    });
+
+    it('records a capture from an agent-flagged token as ai in both the row and the receipt', async () => {
+      const id = randomUUID();
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/candidates',
+        headers: auth(AGENT),
+        payload: {
+          id,
+          status: 'inbox',
+          source: 'mcp',
+          content: 'Pin the browser runner image so screenshots stay stable across CI hosts.',
+          title: 'Pin the CI browser image',
+          category: 'convention',
+          trustLevel: 'medium',
+          author: { type: 'human', id: 'someone-else' },
+          tenantId: 'team-secure',
+          metadata: { filePaths: [], tags: [] },
+          capturedAt: new Date().toISOString(),
+        },
+      });
+      expect(res.statusCode).toBe(201);
+      expect(candidateRepo.findById(id)!.author).toEqual({ type: 'ai', id: 'catalyst-lessons' });
+      const receipt = auditRepo
+        .findByTenantAndAction('team-secure', 'proposed')
+        .find((r) => r.memoryId === id);
+      expect(receipt!.actor).toEqual({ type: 'ai', id: 'catalyst-lessons' });
     });
 
     it('rejects a MEMBER naming a FOREIGN tenant (403, tenancy guard) — nothing stored', async () => {
