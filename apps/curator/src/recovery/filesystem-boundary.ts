@@ -56,6 +56,17 @@ export function requireRecoveryStore(witness: RecoveryStoreWitness): void {
  * flock(1) exits after acquisition; the parent's duplicate descriptor retains the
  * kernel lock until close. No shell, fake held flag, mkdir or permission repair.
  */
+/** Thrown when another process holds the brain write lock past the timeout. */
+export class RecoveryLockBusyError extends Error {
+  constructor() {
+    super('Recovery brain write lock unavailable');
+    this.name = 'RecoveryLockBusyError';
+  }
+}
+
+/** flock exit status that means "lock held by someone else" (EX_TEMPFAIL), not an error. */
+const LOCK_CONFLICT_EXIT = 75;
+
 export function acquireRecoveryWriteLock(
   witness: RecoveryStoreWitness,
   timeoutMs = 8000,
@@ -77,9 +88,18 @@ export function acquireRecoveryWriteLock(
       throw new Error('Unsafe recovery lock file');
     const child = spawnSync(
       '/usr/bin/flock',
-      ['--exclusive', '--timeout', String(timeoutMs / 1000), '3'],
+      [
+        '--exclusive',
+        '--timeout',
+        String(timeoutMs / 1000),
+        '--conflict-exit-code',
+        String(LOCK_CONFLICT_EXIT),
+        '3',
+      ],
       { stdio: ['ignore', 'pipe', 'pipe', fd], timeout: timeoutMs + 2000, maxBuffer: 4096 },
     );
+    if (child.error === undefined && child.status === LOCK_CONFLICT_EXIT)
+      throw new RecoveryLockBusyError();
     if (child.error !== undefined || child.status !== 0)
       throw new Error('Recovery brain write lock unavailable');
     let released = false;

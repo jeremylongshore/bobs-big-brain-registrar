@@ -11,7 +11,11 @@ import {
   openExistingDatabase,
 } from '@qmd-team-intent-kb/store';
 import { computeContentHash, deriveAuditEventId } from '@qmd-team-intent-kb/common';
-import { acquireRecoveryWriteLock, requireRecoveryStore } from '../recovery/filesystem-boundary.js';
+import {
+  acquireRecoveryWriteLock,
+  RecoveryLockBusyError,
+  requireRecoveryStore,
+} from '../recovery/filesystem-boundary.js';
 import { readPrivateRecoveryFile } from '../recovery/private-files.js';
 import { beginHoldEscalation, completeHoldEscalation, planHoldEscalations } from './escalation.js';
 import type { HoldEscalationPlan } from './escalation.js';
@@ -110,7 +114,9 @@ function message(plan: HoldEscalationPlan, config: WorkerConfig, audience: strin
 }
 export interface HoldExpiryWorkerResult {
   ok: boolean;
-  action: 'preview' | 'idle' | 'attempted' | 'reconciliation_required' | 'refused';
+  action: 'preview' | 'idle' | 'attempted' | 'reconciliation_required' | 'deferred' | 'refused';
+  /** Set with action 'deferred': another writer (e.g. a long compile) holds the brain write lock. */
+  deferredReason?: 'brain_write_lock_busy';
   startedNew: boolean;
   outcomeRecorded: boolean;
   attemptId?: string;
@@ -150,7 +156,19 @@ export async function runHoldExpiryWorker(
     );
     if (apply) verifyNotificationTransport(config.transport);
     requireRecoveryStore(config.store);
-    if (apply) lock = acquireRecoveryWriteLock(config.store, config.lockTimeoutMs);
+    if (apply) {
+      try {
+        lock = acquireRecoveryWriteLock(config.store, config.lockTimeoutMs);
+      } catch (error) {
+        if (!(error instanceof RecoveryLockBusyError)) throw error;
+        // Another writer holds the brain (a nightly compile can hold it for an hour).
+        // Nothing was read or written; the next scheduled scan retries.
+        result.ok = true;
+        result.action = 'deferred';
+        result.deferredReason = 'brain_write_lock_busy';
+        return result;
+      }
+    }
     const assertBound = () => {
       requireRecoveryStore(config.store);
       lock?.verify();
