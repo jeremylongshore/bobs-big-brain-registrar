@@ -53,6 +53,13 @@ export interface IntakeActorContext {
   role?: 'admin' | 'member';
   /** Tenant allowlist bound to the token (undefined/empty = unscoped). */
   tenants?: readonly string[];
+  /** The token is flagged as an automated agent: its captures are authored by `ai`, not `human`. */
+  agent?: boolean;
+}
+
+/** Author type for a token identity: agent-flagged tokens are `ai`, everything else `human`. */
+function tokenAuthorType(ctx: IntakeActorContext): 'human' | 'ai' {
+  return ctx.agent === true ? 'ai' : 'human';
 }
 
 /**
@@ -100,7 +107,7 @@ export function applyIntakeOverrides(
   // no-auth / direct-unit intake (no actor) leaves the parsed author untouched.
   const author =
     ctx.actor !== undefined && ctx.actor.length > 0
-      ? { type: 'human' as const, id: ctx.actor }
+      ? { type: tokenAuthorType(ctx), id: ctx.actor }
       : candidate.author;
 
   // (2) trustLevel ← a member's asserted trust is never honored; force lowest.
@@ -361,7 +368,7 @@ export class CandidateIntake {
     const at = new Date().toISOString();
     const actor =
       ctx.actor !== undefined && ctx.actor.length > 0
-        ? { type: 'human' as const, id: ctx.actor }
+        ? { type: tokenAuthorType(ctx), id: ctx.actor }
         : { type: 'system' as const, id: 'intake' };
     const event = AuditEvent.parse({
       id: deriveAuditEventId(candidate.id, 'proposed'),

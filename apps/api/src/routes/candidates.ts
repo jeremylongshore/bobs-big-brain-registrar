@@ -1,6 +1,7 @@
 import { SourceEnrollmentRequiredError } from '@qmd-team-intent-kb/curator';
 import type { FastifyInstance } from 'fastify';
 import { ApiError, badRequest } from '../errors.js';
+import { isAgentRequest } from '../middleware/api-key-auth.js';
 import type { CandidateService } from '../services/candidate-service.js';
 import type { PromotionService } from '../services/promotion-service.js';
 import type { IndexRefresher } from '../services/index-refresher.js';
@@ -42,6 +43,7 @@ export function registerCandidateRoutes(
           actor: request.actor,
           role: request.role,
           tenants: request.tenants,
+          agent: isAgentRequest(request),
         });
         const status = intake === 'created' ? 201 : 200;
         return reply.status(status).send({ ...candidate, intake });
