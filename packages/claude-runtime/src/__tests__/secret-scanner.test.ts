@@ -64,6 +64,24 @@ describe('scanForSecrets', () => {
     expect(matches.some((m) => m.patternId === 'high-entropy-hex')).toBe(true);
   });
 
+  it('does not flag a labelled 40-char git revision, but still flags hex secrets (gy905.15)', () => {
+    const sha = '071e934' + 'a1b2c3d4e5'.repeat(3) + 'abc';
+    expect(sha).toHaveLength(40);
+    const hit = (content: string) =>
+      scanForSecrets(content).some((m) => m.patternId === 'high-entropy-hex');
+    // code-intel lesson shapes: a labelled commit id is not a secret
+    expect(hit(`revision: ${sha}`)).toBe(false);
+    expect(hit(`Revision: \`${sha}\``)).toBe(false);
+    expect(hit(`commit=${sha}`)).toBe(false);
+    expect(hit(`rev: ${sha}\nsha: ${sha}`)).toBe(false);
+    // still a hit: bare 40-hex, other labels, longer labelled hex, and a secret
+    // later in the same body as a labelled revision
+    expect(hit(`token ${sha}`)).toBe(true);
+    expect(hit(`key: ${sha}`)).toBe(true);
+    expect(hit(`revision: ${sha}${sha.slice(0, 24)}`)).toBe(true);
+    expect(hit(`revision: ${sha}\napi value ${'f0e1d2c3b4'.repeat(5)}`)).toBe(true);
+  });
+
   it('detects env secret values', () => {
     const content = 'SECRET=my_super_secret_value_123';
     const matches = scanForSecrets(content);
