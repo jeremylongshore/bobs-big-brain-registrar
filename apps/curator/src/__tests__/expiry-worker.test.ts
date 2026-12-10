@@ -274,7 +274,7 @@ describe('independent hold expiry worker on disposable stores', () => {
     expect(state()).toEqual(before);
     expect(callCount()).toBe(0);
   });
-  it('respects a real competing process holding the shared write lock', async () => {
+  it('defers (not refuses) while a real competing process holds the shared write lock', async () => {
     const child = spawn(
       '/usr/bin/flock',
       [
@@ -291,7 +291,14 @@ describe('independent hold expiry worker on disposable stores', () => {
     const before = state();
     const result = await runHoldExpiryWorker(configPath, true);
     await exited;
-    expect(result).toMatchObject({ ok: false, startedNew: false, outcomeRecorded: false });
+    expect(result).toMatchObject({
+      ok: true,
+      action: 'deferred',
+      deferredReason: 'brain_write_lock_busy',
+      startedNew: false,
+      outcomeRecorded: false,
+    });
+    expect(result.error).toBeUndefined();
     expect(state()).toEqual(before);
     expect(callCount()).toBe(0);
     expect((await runHoldExpiryWorker(configPath, true)).ok).toBe(true);
