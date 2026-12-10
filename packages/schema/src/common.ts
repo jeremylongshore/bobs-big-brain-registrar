@@ -97,5 +97,18 @@ export const ContentMetadata = z.object({
    * memory by promotion (which copies `metadata` whole).
    */
   audience: Audience.optional(),
+  /**
+   * The candidate this one was derived from: a cleaned copy of a capture the
+   * rules refused (bead gy905.14). Client-supplied; intake refuses it unless that
+   * candidate exists in the same tenant. Carried onto the curated memory by
+   * promotion, so the audit trail shows the knowledge was re-proposed, not new.
+   */
+  derivedFromCandidateId: z.string().uuid().optional(),
+  /**
+   * The author of {@link derivedFromCandidateId}, stamped server-side at intake
+   * from the stored candidate. Never client-supplied: intake strips any value a
+   * caller sends, so the original proposer cannot be forged.
+   */
+  derivedFromAuthor: Author.optional(),
 });
 export type ContentMetadata = z.infer<typeof ContentMetadata>;

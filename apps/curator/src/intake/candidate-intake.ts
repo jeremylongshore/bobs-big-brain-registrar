@@ -122,10 +122,11 @@ export function applyIntakeOverrides(
   const prePolicyFlags = { potentialSecret: false, lowConfidence: false, duplicateSuspect: false };
 
   // (5) metadata.proposedByRole ← quarantine marker for B1, stamped from the role.
+  // (6) metadata.derivedFromAuthor ← never client-supplied; intake stamps it from
+  // the stored source candidate (gy905.14), so drop whatever the caller sent.
+  const { derivedFromAuthor: _clientDerivedAuthor, ...clientMetadata } = candidate.metadata;
   const metadata =
-    ctx.role !== undefined
-      ? { ...candidate.metadata, proposedByRole: ctx.role }
-      : candidate.metadata;
+    ctx.role !== undefined ? { ...clientMetadata, proposedByRole: ctx.role } : clientMetadata;
 
   return MemoryCandidate.parse({
     ...candidate,
@@ -313,6 +314,20 @@ export class CandidateIntake {
     const existing = this.repo.findByContentHashAndTenant(contentHash, candidate.tenantId);
     if (existing !== null) {
       return { candidate: existing, intake: 'already_exists' };
+    }
+
+    // (3) Derived capture (gy905.14): a cleaned copy of a refused capture must
+    // name a source candidate that exists in this tenant. Its author is copied
+    // from the stored row, so the original proposer survives promotion.
+    const sourceId = candidate.metadata.derivedFromCandidateId;
+    if (sourceId !== undefined) {
+      const source = this.repo.findById(sourceId);
+      if (source === null || source.tenantId !== candidate.tenantId) {
+        throw invalidIntake(
+          `derivedFromCandidateId ${sourceId} does not name a candidate in this tenant; refuse to intake.`,
+        );
+      }
+      candidate.metadata.derivedFromAuthor = source.author;
     }
 
     // Redacted text must not come back (K3). The repository insert refuses it

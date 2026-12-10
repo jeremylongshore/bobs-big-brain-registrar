@@ -71,6 +71,69 @@ describe('canonical audited candidate intake', () => {
     expect(verifyAuditChain(new AuditRepository(db)).breaks).toEqual([]);
   });
 
+  it('stamps the original proposer on a derived capture and ignores a forged one (gy905.14)', () => {
+    const original = intakeCandidate(
+      makeCandidate({ tenantId: 'team-alpha', content: 'Lesson with a revision id' }),
+      db,
+      { actor: 'braves-lessons', role: 'admin', tenants: ['team-alpha'] },
+    );
+    const forged = { type: 'human' as const, id: 'someone-else' };
+    const derived = intakeCandidate(
+      makeCandidate({
+        tenantId: 'team-alpha',
+        content: 'Lesson with the revision id removed',
+        metadata: {
+          filePaths: [],
+          tags: [],
+          derivedFromCandidateId: original.candidate.id,
+          derivedFromAuthor: forged,
+        },
+      }),
+      db,
+      { actor: 'teamkb-review-agent', role: 'admin', tenants: ['team-alpha'] },
+    );
+    expect(derived.intake).toBe('created');
+    expect(derived.candidate.author.id).toBe('teamkb-review-agent');
+    expect(derived.candidate.metadata.derivedFromCandidateId).toBe(original.candidate.id);
+    expect(derived.candidate.metadata.derivedFromAuthor).toEqual(original.candidate.author);
+    expect(new CandidateRepository(db).findById(derived.candidate.id)?.metadata).toMatchObject({
+      derivedFromAuthor: { id: 'braves-lessons' },
+    });
+  });
+
+  it('drops a client-sent derivedFromAuthor when no source candidate is named', () => {
+    const result = intakeCandidate(
+      makeCandidate({
+        tenantId: 'team-alpha',
+        metadata: { filePaths: [], tags: [], derivedFromAuthor: { type: 'human', id: 'forged' } },
+      }),
+      db,
+      actor,
+    );
+    expect(result.candidate.metadata.derivedFromAuthor).toBeUndefined();
+  });
+
+  it('refuses a derived capture whose source is missing or in another tenant', () => {
+    const elsewhere = intakeCandidate(makeCandidate({ tenantId: 'team-beta' }), db, {
+      actor: 'other',
+      role: 'admin',
+      tenants: ['team-beta'],
+    });
+    for (const sourceId of [randomUUID(), elsewhere.candidate.id]) {
+      expect(() =>
+        intakeCandidate(
+          makeCandidate({
+            tenantId: 'team-alpha',
+            content: `derived from ${sourceId}`,
+            metadata: { filePaths: [], tags: [], derivedFromCandidateId: sourceId },
+          }),
+          db,
+          actor,
+        ),
+      ).toThrow(/derivedFromCandidateId/);
+    }
+  });
+
   it('returns actual first-write identity for ID and content retries without new receipts', () => {
     const first = intakeCandidate(makeCandidate(), db);
     const idReplay = intakeCandidate(
