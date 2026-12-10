@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { appendRevokedActor, type TokenRegistry } from '../auth/token-registry.js';
+import { isAgentRequest } from '../middleware/api-key-auth.js';
 
 /**
  * Token-revocation routes — EPIC 0 hardening (compile-then-govern-c5k) plus the
@@ -37,6 +38,26 @@ export function registerAuthRoutes(
   registry: TokenRegistry,
   revokedFile?: string,
 ): void {
+  app.get(
+    '/api/auth/whoami',
+    {
+      schema: {
+        tags: ['auth'],
+        summary: "The calling token's own identity (any authenticated role)",
+        description:
+          'Returns `{ actor, role, agent, tenants }` for the bearer token on the request, ' +
+          'so a client can show only the tools its role may call. Never returns a secret. ' +
+          'Advisory for clients: every route still enforces its own role check.',
+      },
+    },
+    async (request) => ({
+      actor: request.actor ?? null,
+      role: request.role ?? null,
+      agent: isAgentRequest(request),
+      tenants: request.tenants ?? [],
+    }),
+  );
+
   app.post(
     '/api/auth/revoke',
     {
