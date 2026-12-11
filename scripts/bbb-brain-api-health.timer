@@ -1,0 +1,10 @@
+[Unit]
+Description=Every 15 min: team brain API health (unit, /api/health 200, unauthenticated /api/search 401)
+
+[Timer]
+OnCalendar=*:5/15
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

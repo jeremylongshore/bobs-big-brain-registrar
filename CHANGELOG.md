@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/bbb-brain-api-health.{sh,service,timer}`: a 15-minute check of the team brain API
+  (unit active, `GET /api/health` 200, unauthenticated `POST /api/search` 401) that pages Buzz
+  when the API is down or its bearer gate is off. The API is a long-running service the liveness
+  sweep's heartbeat rows could not watch; the check's own run now writes that heartbeat
+  (`bd_000-projects-gy905.5`).
+
 ### Security
 
 - Override the transitive hono, @hono/node-server, qs, glob and minimatch advisories reachable
