@@ -1,0 +1,12 @@
+# Install: cp scripts/bbb-brain-api-health.{service,timer} ~/.config/systemd/user/ &&
+#   install -m 755 scripts/bbb-brain-api-health.sh ~/bin/ && systemctl --user daemon-reload &&
+#   systemctl --user enable --now bbb-brain-api-health.timer
+# Requires ~/bin/lib/intent-runtime.sh (intent-os alert-floor install); without it the script
+#   still logs but cannot page. Liveness row: bbb-brain-api-health (intent-os sweep, 45 min).
+[Unit]
+Description=Bob's Big Brain — team API health check; pages Buzz sys-automation if the API is down or its auth gate is off (bead gy905.5)
+
+[Service]
+Type=oneshot
+ExecStart=%h/bin/bbb-brain-api-health.sh
+Nice=10
