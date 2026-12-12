@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  existsSync,
   chmodSync,
   cpSync,
   mkdirSync,
@@ -230,4 +231,45 @@ test('help works from a subdirectory', () => {
   });
   assert.equal(run.status, 0, run.stderr);
   assert.match(run.stdout, /Usage:/);
+});
+
+// The pre-push hook itself: which pushes start the check.
+function hookRuns(stdinLine) {
+  const dir = mkdtempSync(join(tmpdir(), 'check-changed-hook-'));
+  try {
+    const hookDir = dirname(join(dir, '.husky/pre-push'));
+    mkdirSync(hookDir, { recursive: true });
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    cpSync(join(root, '.husky/pre-push'), join(dir, '.husky/pre-push'));
+    // Stand-ins for everything the hook calls; only the check leaves a mark.
+    writeFileSync(join(dir, 'scripts/check-changed.sh'), 'echo ran > check-ran\n');
+    for (const helper of [join(hookDir, 'beads-hook'), join(dir, 'scripts/audit-harness')]) {
+      writeFileSync(helper, '#!/usr/bin/env sh\ncat >/dev/null 2>&1 || true\n', { mode: 0o755 });
+    }
+    const run = spawnSync('sh', ['.husky/pre-push', 'origin', 'https://example.invalid/repo.git'], {
+      cwd: dir,
+      input: stdinLine,
+      encoding: 'utf8',
+      env: unboundEnv(),
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    return existsSync(join(dir, 'check-ran'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const sha = 'a'.repeat(40);
+const zero = '0'.repeat(40);
+
+test('the hook runs the check for a branch push, including `git push origin HEAD`', () => {
+  assert.equal(hookRuns(`refs/heads/topic ${sha} refs/heads/topic ${zero}\n`), true);
+  assert.equal(hookRuns(`HEAD ${sha} refs/heads/topic ${zero}\n`), true);
+});
+
+test('the hook skips main, tags, deletions and the beads data ref', () => {
+  assert.equal(hookRuns(`refs/heads/main ${sha} refs/heads/main ${sha}\n`), false);
+  assert.equal(hookRuns(`refs/tags/v1 ${sha} refs/tags/v1 ${zero}\n`), false);
+  assert.equal(hookRuns(`(delete) ${zero} refs/heads/topic ${sha}\n`), false);
+  assert.equal(hookRuns(`refs/dolt/data ${sha} refs/dolt/data ${sha}\n`), false);
 });
