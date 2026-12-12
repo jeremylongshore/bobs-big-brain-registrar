@@ -7,9 +7,11 @@ printf '%s\n' "$pushed_refs" | .husky/beads-hook pre-push "$@"
 # Run the tests this push's changes touch (the full suite when unsure). Only
 # for a branch push: not for main, tags, deletions or the beads data ref.
 # Instant when this exact tree already passed. CI still runs everything.
+# Decided on the remote ref (third field): `git push origin HEAD` hands the hook
+# "HEAD" as the local ref, so a test on the local ref would skip that push.
 zero=0000000000000000000000000000000000000000
 if printf '%s\n' "$pushed_refs" | awk -v zero="$zero" '
-    $1 ~ /^refs\/heads\// && $1 != "refs/heads/main" && $2 != zero { found = 1 }
+    $3 ~ /^refs\/heads\// && $3 != "refs/heads/main" && $2 != zero { found = 1 }
     END { exit found ? 0 : 1 }'; then
   bash scripts/check-changed.sh
 fi
