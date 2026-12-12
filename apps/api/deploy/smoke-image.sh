@@ -8,6 +8,7 @@
 # filesystem, no capabilities, no new privileges), and checks:
 #
 #   1. without TEAMKB_TENANT_ID the container refuses to start (exit 78)
+#      and brain-admin init mints the first token into the empty volume
 #   2. GET  /api/health              -> 200, no token
 #   3. POST /api/search, no token    -> 401
 #   4. POST /api/search, wrong token -> 401
@@ -75,24 +76,19 @@ set -e
 [[ "$rc" -eq 78 ]] || fail "expected exit 78 without TEAMKB_TENANT_ID, got $rc"
 say "no tenant -> refused to start (exit 78)"
 
-# A scratch secret, hashed the way README.md documents, written into the empty
-# volume as tokens.json. The plaintext never touches the host disk.
-SECRET="$(docker run --rm --entrypoint node "$IMAGE" \
-  -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
-HASH="$(printf '%s' "$SECRET" | docker run --rm -i --entrypoint node "$IMAGE" \
-  --input-type=module -e '
-import { hashToken } from "/app/dist/auth/token-registry.js";
-let secret = "";
-for await (const chunk of process.stdin) secret += chunk;
-process.stdout.write(hashToken(secret.trim()));')"
-[[ "$HASH" == scrypt\$* ]] || fail "token hashing did not return a scrypt hash"
-
+# The first token is minted the way README.md documents: brain-admin init inside
+# the image, against the new empty volume. Its plaintext goes only to this
+# script's memory; the volume holds the scrypt hash.
 docker volume create "$VOLUME" >/dev/null
-printf '[{"token":"%s","actor":"%s","role":"admin","owner":true,"tenants":["%s"]}]\n' \
-  "$HASH" "$ACTOR" "$TENANT" |
-  docker run --rm -i -v "$VOLUME:/var/lib/brain" --entrypoint sh "$IMAGE" \
-    -c 'umask 077 && cat > /var/lib/brain/tokens.json'
-say "empty volume $VOLUME created; tokens.json holds one hashed admin token"
+SECRET="$(docker run --rm "${HARDENING[@]}" -v "$VOLUME:/var/lib/brain" \
+  -e "TEAMKB_TENANT_ID=$TENANT" "$IMAGE" \
+  node dist/admin/main.js init --tenant "$TENANT" --actor "$ACTOR" 2>/dev/null)"
+[[ "$SECRET" =~ ^[0-9a-f]{64}$ ]] || fail "brain-admin init did not print a new secret"
+stored="$(docker run --rm -v "$VOLUME:/var/lib/brain" --entrypoint sh "$IMAGE" \
+  -c 'stat -c %a /var/lib/brain/tokens.json && cat /var/lib/brain/tokens.json')"
+[[ "$stored" == 600* && "$stored" == *'"token": "scrypt$'* && "$stored" != *"$SECRET"* ]] ||
+  fail "tokens.json is not mode 600 with only a scrypt hash"
+say "brain-admin init minted the first token into empty volume $VOLUME (hash only, mode 600)"
 
 docker run -d --name "$NAME" "${HARDENING[@]}" \
   -e "TEAMKB_TENANT_ID=$TENANT" \
