@@ -62,6 +62,8 @@ export interface AppDependencies {
   reviewedStaleness?: Omit<ReviewedStalenessInstallation, 'databasePath'>;
   /** Suppress Fastify's built-in logger — useful in tests. Default: false. */
   silent?: boolean;
+  /** Logger level when not silent (TEAMKB_LOG_LEVEL). Default: info. */
+  logLevel?: string;
   /**
    * Optional single shared key for bearer auth — back-compat. Promoted to one
    * admin token (actor "shared"). If both this and `tokens` are unset, auth is
@@ -163,7 +165,7 @@ export interface AppDependencies {
 export function buildApp(deps: AppDependencies): FastifyInstance {
   const bodyLimit = deps.maxBodySize ?? 1_048_576;
   const app = Fastify({
-    logger: !deps.silent,
+    logger: deps.silent ? false : { level: deps.logLevel ?? 'info' },
     bodyLimit,
     ...(deps.trustProxy !== undefined && deps.trustProxy.length > 0
       ? { trustProxy: [...deps.trustProxy] }

@@ -230,9 +230,6 @@ on `PATH`, then `$HOME/.bun/bin/qmd`).
 - **Token changes need a restart** except `revoke --api`; the server reads
   `tokens.json` only at start.
 - **No qmd in the image**, so no citations from the container (see above).
-- **Four settings are parsed but do nothing:** `TEAMKB_LOG_LEVEL`,
-  `TEAMKB_RATE_LIMIT_MAX`, `TEAMKB_RATE_LIMIT_WINDOW_MS`, `TEAMKB_MAX_BODY_SIZE`.
-  The values in force are fixed in the code (listed in the env template).
 - **One tenant per server process.** Several businesses need several installs.
 - **The systemd path is untested** beyond `systemd-analyze verify`.
 - **No compile, backup or monitoring** is set up by this folder. Those are

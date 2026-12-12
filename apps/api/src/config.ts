@@ -24,6 +24,32 @@ export interface AppConfig {
   trustProxy: string[];
 }
 
+const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
+
+/**
+ * Parse a whole number setting. Unset or blank = the default. Anything that is
+ * not a plain positive whole number (`abc`, `1.5`, `0`, `-3`, `100k`) stops the
+ * server at start: a typo must not silently become NaN or a disabled limit.
+ */
+export function parsePositiveInt(name: string, raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = raw.trim();
+  if (!/^\d+$/.test(value) || Number(value) <= 0 || !Number.isSafeInteger(Number(value))) {
+    throw new Error(`${name}: "${raw}" is not a positive whole number`);
+  }
+  return Number(value);
+}
+
+/** Parse TEAMKB_LOG_LEVEL: one of the logger's levels. Unset or blank = info. */
+export function parseLogLevel(raw: string | undefined): string {
+  if (raw === undefined || raw.trim() === '') return 'info';
+  const value = raw.trim().toLowerCase();
+  if (!(LOG_LEVELS as readonly string[]).includes(value)) {
+    throw new Error(`TEAMKB_LOG_LEVEL: "${raw}" is not one of ${LOG_LEVELS.join(', ')}`);
+  }
+  return value;
+}
+
 /**
  * Parse TEAMKB_TRUST_PROXY: a comma-separated list of IP addresses or CIDR
  * ranges (`172.30.0.0/24`, `10.0.0.5`, `::1`). Unset or blank = trust none.
@@ -75,11 +101,23 @@ export function loadConfig(): AppConfig {
     // wrote teammate captures to a DB the govern sweep never read. TEAMKB_DB_PATH
     // still overrides for any bespoke layout.
     dbPath: process.env['TEAMKB_DB_PATH'] ?? resolveTeamKbPath('teamkb.db'),
-    logLevel: process.env['TEAMKB_LOG_LEVEL'] ?? 'info',
+    logLevel: parseLogLevel(process.env['TEAMKB_LOG_LEVEL']),
     apiKey: apiKeyRaw !== undefined && apiKeyRaw !== '' ? apiKeyRaw : undefined,
-    rateLimitMax: parseInt(process.env['TEAMKB_RATE_LIMIT_MAX'] ?? '100', 10),
-    rateLimitWindowMs: parseInt(process.env['TEAMKB_RATE_LIMIT_WINDOW_MS'] ?? '60000', 10),
-    maxBodySize: parseInt(process.env['TEAMKB_MAX_BODY_SIZE'] ?? '1048576', 10),
+    rateLimitMax: parsePositiveInt(
+      'TEAMKB_RATE_LIMIT_MAX',
+      process.env['TEAMKB_RATE_LIMIT_MAX'],
+      100,
+    ),
+    rateLimitWindowMs: parsePositiveInt(
+      'TEAMKB_RATE_LIMIT_WINDOW_MS',
+      process.env['TEAMKB_RATE_LIMIT_WINDOW_MS'],
+      60000,
+    ),
+    maxBodySize: parsePositiveInt(
+      'TEAMKB_MAX_BODY_SIZE',
+      process.env['TEAMKB_MAX_BODY_SIZE'],
+      1048576,
+    ),
     trustProxy: parseTrustProxy(process.env['TEAMKB_TRUST_PROXY']),
   };
 }
