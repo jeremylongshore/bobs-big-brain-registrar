@@ -203,6 +203,56 @@ tenant, a wrong-token 401, an authenticated search, a non-root check and
 Docker's health status, against a new empty volume on a random loopback port,
 and removes what it created. The release workflow runs it before pushing.
 
+## Governing teammates' captures
+
+The API records each teammate's `brain_capture` as a candidate. **It never
+governs them itself**: until a governance pass runs, captures wait and search
+does not show them. Two steps, both on the server host:
+
+**1. A governance pass on a timer.** The plugin's `govern` command runs
+dedupe, policy, secret checks and promotion over every waiting candidate, with
+receipts. Admin captures are promoted; member captures move to the review queue.
+It needs the plugin from its `main` branch (the command is newer than the last
+release, 1.2.0) and Node 22.
+
+```bash
+# once: a plugin checkout the server's user owns (its native modules are
+# installed into it on the first run)
+sudo git clone https://github.com/jeremylongshore/bobs-big-brain-plugin /opt/bobs-big-brain-plugin
+
+# container install: the data is in the compose volume (<project>_brain-data)
+sudo chown -R 10001:10001 /opt/bobs-big-brain-plugin
+docker run --rm --user 10001:10001 -e HOME=/tmp \
+  -e TEAMKB_BASE_PATH=/var/lib/brain -e TEAMKB_TENANT_ID=your-team \
+  -v brain-api_brain-data:/var/lib/brain -v /opt/bobs-big-brain-plugin:/opt/plugin \
+  node:22-bookworm node /opt/plugin/plugin-runtime/bootstrap.cjs govern
+
+# bare-Linux install
+sudo chown -R brain-api /opt/bobs-big-brain-plugin
+sudo -u brain-api env TEAMKB_BASE_PATH=/var/lib/brain TEAMKB_TENANT_ID=your-team \
+  node /opt/bobs-big-brain-plugin/plugin-runtime/bootstrap.cjs govern
+```
+
+It prints the pass as JSON and exits 0 on success, 1 on failure, 2 when
+`TEAMKB_TENANT_ID` is missing or team mode is configured. Run it from cron or a
+systemd timer, for example every 15 minutes. A pass with nothing waiting writes
+nothing.
+
+**2. A person reviews member captures.** The recommended policy flags a member's
+capture (`rec-source-trust`), so no API or agent approval can promote it. A
+person with access to the server decides:
+
+```bash
+# container: prefix with  docker compose --env-file brain-api.env run --rm brain-api node dist/admin/main.js
+brain-admin candidates list
+brain-admin candidates approve --id <id> --actor <your name> --reason "<why>"
+brain-admin candidates reject  --id <id> --actor <your name> --reason "<why>"
+```
+
+An approval here runs the full policy again. It clears a flag, and the receipt
+names the flags you approved over. It never clears a rejection, a human-review
+hold or the secret gate. No restart is needed.
+
 ## What search needs
 
 At start the API looks once for the `qmd` binary (`TEAMKB_QMD_BIN`, then `qmd`
@@ -215,7 +265,11 @@ on `PATH`, then `$HOME/.bun/bin/qmd`).
   citations, for the life of the process. The log says
   `qmd unavailable — falling back to SQLite text-match (no citations)`.
   **The container image does not include qmd**, so the container is in this
-  mode.
+  mode. **The plugin's team mode shows only cited results**, so teammates
+  searching through the plugin see nothing from a server in this mode, even
+  though the API itself returns the matches. Until the image carries qmd, use
+  the bare-Linux path with qmd installed for a team that searches through the
+  plugin.
 - **Dense (embedding) search** only applies when qmd is found. It calls an
   embedding service at `http://127.0.0.1:8098`, an address fixed in the code.
   With nothing there, each search still answers from the lexical indexes.
@@ -234,4 +288,5 @@ on `PATH`, then `$HOME/.bun/bin/qmd`).
 - **One tenant per server process.** Several businesses need several installs.
 - **The systemd path is untested** beyond `systemd-analyze verify`.
 - **No compile, backup or monitoring** is set up by this folder. Those are
-  separate parts of the install kit and are not finished.
+  separate parts of the install kit and are not finished. Governance is a step
+  you schedule yourself (see "Governing teammates' captures").

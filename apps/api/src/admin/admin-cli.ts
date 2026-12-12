@@ -45,6 +45,17 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { appendRevokedActor, hashToken, loadRevokedActors } from '../auth/token-registry.js';
+import {
+  AuditRepository,
+  CandidateRepository,
+  MemoryLinksRepository,
+  MemoryRepository,
+  PolicyRepository,
+  openExistingDatabase,
+} from '@qmd-team-intent-kb/store';
+import { loadOrCreateOriginSecret } from '@qmd-team-intent-kb/common';
+import { holdLimitsFromEnv, loadBrainignoreRuleset } from '@qmd-team-intent-kb/curator';
+import { PromotionService } from '../services/promotion-service.js';
 
 /** Where output goes; injectable for tests. */
 export interface AdminIo {
@@ -80,6 +91,17 @@ const HELP = `brain-admin — tenants and tokens for the brain API
       Revoke every token of an actor, permanently. With --api and an admin
       token in TEAMKB_ADMIN_TOKEN, the running server applies it at once.
 
+  brain-admin candidates list    [--tenant <id>] [--json]
+      Captures waiting for a decision (inbox and review queue).
+  brain-admin candidates approve --id <id> --actor <name> --reason <text> [--tenant <id>]
+      Promote one capture as a person's review. It runs the full policy; a flag
+      is cleared by this approval and named on the receipt. Rejections, holds
+      and the secret gate still refuse it.
+  brain-admin candidates reject  --id <id> --actor <name> --reason <text> [--tenant <id>]
+      Retire one capture without promoting it, with a receipt.
+      Candidate commands use TEAMKB_DB_PATH or <base>/teamkb.db; the tenant
+      defaults to TEAMKB_TENANT_ID. No restart is needed.
+
   --file <path>          tokens file (default TEAMKB_TOKENS_FILE or <base>/tokens.json)
   --revoked-file <path>  revocation list (default TEAMKB_REVOKED_FILE or <base>/revoked-actors.json)
   <when>                 ISO-8601 instant, or <n>d / <n>h from now
@@ -107,7 +129,14 @@ export async function runAdmin(
       if (sub === 'revoke') return await cmdRevoke(flags(REVOKE_FLAGS), io, env);
       throw new UsageError(`unknown token command: ${String(sub)} (mint, list, expire, revoke)`);
     }
-    throw new UsageError(`unknown command: ${group} (init, token, help)`);
+    if (group === 'candidates') {
+      if (sub === 'list') return cmdCandidatesList(parse(rest, CAND_LIST_FLAGS), io, env);
+      if (sub === 'approve' || sub === 'reject') {
+        return cmdCandidateDecide(sub, parse(rest, CAND_DECIDE_FLAGS), io, env);
+      }
+      throw new UsageError(`unknown candidates command: ${String(sub)} (list, approve, reject)`);
+    }
+    throw new UsageError(`unknown command: ${group} (init, token, candidates, help)`);
   } catch (error) {
     if (error instanceof UsageError) {
       io.err(`brain-admin: ${error.message}`);
@@ -144,6 +173,13 @@ const MINT_FLAGS: FlagSpec = {
 const LIST_FLAGS: FlagSpec = { ...COMMON, json: 'bool' };
 const EXPIRE_FLAGS: FlagSpec = { ...COMMON, id: 'value', actor: 'value', at: 'value' };
 const REVOKE_FLAGS: FlagSpec = { ...COMMON, actor: 'value', reason: 'value', api: 'value' };
+const CAND_LIST_FLAGS: FlagSpec = { tenant: 'value', json: 'bool' };
+const CAND_DECIDE_FLAGS: FlagSpec = {
+  tenant: 'value',
+  id: 'value',
+  actor: 'value',
+  reason: 'value',
+};
 
 function parse(args: readonly string[], spec: FlagSpec): Flags {
   const flags: Flags = {};
@@ -564,4 +600,106 @@ async function cmdRevoke(flags: Flags, io: AdminIo, env: NodeJS.ProcessEnv): Pro
   }
   io.err(`server revoked ${actor}: ${body.slice(0, 200)}`);
   return 0;
+}
+
+// ── candidates: a person's review on the server ─────────────────────────────
+
+function candidateTenant(flags: Flags, env: NodeJS.ProcessEnv): string {
+  const tenant = str(flags, 'tenant') ?? env['TEAMKB_TENANT_ID']?.trim();
+  if (tenant === undefined || tenant === '') {
+    throw new UsageError('set --tenant or TEAMKB_TENANT_ID (there is no default tenant)');
+  }
+  return checkTenant(tenant);
+}
+
+function openBrain(env: NodeJS.ProcessEnv) {
+  const path = env['TEAMKB_DB_PATH']?.trim() || join(basePath(env), 'teamkb.db');
+  if (!existsSync(path)) throw new RefusedError(`no brain database at ${path}`);
+  return openExistingDatabase({ path, readonly: false });
+}
+
+function cmdCandidatesList(flags: Flags, io: AdminIo, env: NodeJS.ProcessEnv): number {
+  const tenant = candidateTenant(flags, env);
+  const db = openBrain(env);
+  try {
+    const repo = new CandidateRepository(db);
+    const rows = (['inbox', 'quarantined'] as const).flatMap((s) => repo.findByStatus(s, tenant));
+    const view = rows.map((c) => ({
+      id: c.id,
+      status: c.status,
+      author: c.author.id,
+      role: (c.metadata as Record<string, unknown> | undefined)?.['proposedByRole'] ?? null,
+      trust: c.trustLevel,
+      title: c.title,
+      capturedAt: c.capturedAt,
+    }));
+    if (flags['json'] === true) {
+      io.out(JSON.stringify(view));
+      return 0;
+    }
+    if (view.length === 0) {
+      io.out(`no captures waiting for tenant ${tenant}`);
+      return 0;
+    }
+    for (const c of view) {
+      io.out(`${c.id}  ${c.status.padEnd(11)}  ${String(c.author).padEnd(16)}  ${c.title}`);
+    }
+    return 0;
+  } finally {
+    db.close();
+  }
+}
+
+function cmdCandidateDecide(
+  verb: 'approve' | 'reject',
+  flags: Flags,
+  io: AdminIo,
+  env: NodeJS.ProcessEnv,
+): number {
+  const tenant = candidateTenant(flags, env);
+  const id = str(flags, 'id');
+  if (id === undefined || id.trim() === '') throw new UsageError('--id is required');
+  const actor = checkActor(str(flags, 'actor'));
+  const reason = str(flags, 'reason');
+  if (reason === undefined || reason.trim() === '') {
+    throw new UsageError('--reason is required: it is recorded on the receipt');
+  }
+  const db = openBrain(env);
+  try {
+    let originSecret: string | undefined;
+    try {
+      originSecret = loadOrCreateOriginSecret(basePath(env));
+    } catch {
+      originSecret = undefined; // origin-claiming candidates then refuse fail-closed
+    }
+    const service = new PromotionService(
+      new CandidateRepository(db),
+      new MemoryRepository(db),
+      new PolicyRepository(db),
+      new AuditRepository(db),
+      new MemoryLinksRepository(db),
+      originSecret,
+      loadBrainignoreRuleset({ onWarn: (m) => io.err(`brain-admin: ${m}`) }),
+      holdLimitsFromEnv(),
+    );
+    const person = { type: 'human' as const, id: actor };
+    try {
+      if (verb === 'approve') {
+        const memory = service.promoteCandidate(id, tenant, person, reason, {
+          personClearsFlags: true,
+        });
+        io.out(`approved ${id} -> memory ${memory.id}`);
+      } else {
+        service.rejectCandidate(id, tenant, person, reason);
+        io.out(`rejected ${id}`);
+      }
+    } catch (error) {
+      const status = (error as { statusCode?: number }).statusCode;
+      if (status !== undefined) throw new RefusedError((error as Error).message);
+      throw error;
+    }
+    return 0;
+  } finally {
+    db.close();
+  }
 }
