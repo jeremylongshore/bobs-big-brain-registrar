@@ -157,3 +157,110 @@ jobs:
       registry-username: ${{ github.actor }}
     secrets:
       registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+  # --------------------------------------------------------------------------
+  # The brain API container (apps/api) — same registry, signing and provenance
+  # pattern as the edge-daemon image above. Tag pushes only.
+  #
+  # One step is added to that pattern: the image is built into the runner's
+  # Docker first and smoke-tested (apps/api/deploy/smoke-image.sh: starts on an
+  # empty volume, health 200, 401 without a token, an authenticated call) BEFORE
+  # anything is pushed. A failing smoke publishes nothing.
+  #
+  # Outputs:
+  #   - ghcr.io/jeremylongshore/bobs-big-brain-registrar-api:${TAG}
+  #   - cosign keyless signature (OIDC, Rekor transparency log)
+  #   - SLSA Level 3 build provenance attestation (provenance-api below)
+  #
+  # Verification (after release):
+  #   cosign verify \
+  #     --certificate-identity-regexp 'https://github\.com/jeremylongshore/bobs-big-brain-registrar/\.github/workflows/release\.yml@refs/tags/v.*' \
+  #     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  #     ghcr.io/jeremylongshore/bobs-big-brain-registrar-api:<tag>
+  # --------------------------------------------------------------------------
+  build-and-push-api-image:
+    name: Build and push brain-api image
+    needs: validate
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      image: ${{ steps.image-ref.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Resolve image reference
+        id: image-ref
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          IMAGE="ghcr.io/jeremylongshore/bobs-big-brain-registrar-api"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build image for the smoke test (not pushed)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/api/deploy/Dockerfile
+          load: true
+          push: false
+          tags: brain-api:smoke
+          provenance: false
+
+      - name: Smoke-test the image before publishing
+        run: bash apps/api/deploy/smoke-image.sh brain-api:smoke
+
+      - name: Build and push image
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/api/deploy/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.image-ref.outputs.image }}:${{ steps.image-ref.outputs.tag }}
+            ${{ steps.image-ref.outputs.image }}:latest
+          provenance: true
+          sbom: true
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign image (keyless, OIDC)
+        env:
+          IMAGE: ${{ steps.image-ref.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          cosign sign --yes "${IMAGE}@${DIGEST}"
+
+  # SLSA Level 3 build provenance for the brain API image.
+  provenance-api:
+    needs: build-and-push-api-image
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      actions: read
+      id-token: write
+      packages: write
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
+    with:
+      image: ${{ needs.build-and-push-api-image.outputs.image }}
+      digest: ${{ needs.build-and-push-api-image.outputs.digest }}
+      registry-username: ${{ github.actor }}
+    secrets:
+      registry-password: ${{ secrets.GITHUB_TOKEN }}

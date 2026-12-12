@@ -1,0 +1,82 @@
+# systemd unit for the governed brain API (apps/api).
+#
+# Install (details and the full sequence are in README.md in this directory):
+#   sudo cp brain-api.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now brain-api
+#
+# Expects:
+#   /opt/brain-api                    the production tree (pnpm deploy output)
+#   /etc/brain-api/brain-api.env      copied from brain-api.env.example, with
+#                                     TEAMKB_TENANT_ID filled in
+#   a system user and group named brain-api
+#
+# This unit has been checked with `systemd-analyze verify` only. It has not been
+# run under systemd; treat the hardening block as a starting point.
+
+[Unit]
+Description=Governed brain API
+Documentation=https://github.com/jeremylongshore/bobs-big-brain-registrar/tree/main/apps/api/deploy
+After=network-online.target
+Wants=network-online.target
+# A start that keeps failing (for example: no tokens file yet) stops after five
+# attempts in two minutes instead of looping forever.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=brain-api
+Group=brain-api
+
+# Defaults for this layout. A line with the same name in the EnvironmentFile
+# overrides the value given here.
+Environment=NODE_ENV=production
+Environment=HOME=/var/lib/brain
+Environment=TEAMKB_BASE_PATH=/var/lib/brain
+Environment=TEAMKB_BRAINIGNORE=/var/lib/brain/brainignore
+
+# Operator configuration. TEAMKB_TENANT_ID must be set in this file: the start
+# wrapper below exits 78 without it, and the unit then stays down.
+EnvironmentFile=/etc/brain-api/brain-api.env
+
+# /var/lib/brain, created and owned by the service user, mode 0700.
+StateDirectory=brain
+StateDirectoryMode=0700
+
+WorkingDirectory=/opt/brain-api
+# The node binary must be the same major version that built the production tree
+# (the SQLite addon is compiled per Node ABI). Adjust the path if node lives
+# elsewhere, for example /usr/local/bin/node.
+ExecStart=/bin/sh /opt/brain-api/deploy/brain-api-start.sh /usr/bin/node /opt/brain-api/dist/main.js
+
+Restart=on-failure
+RestartSec=5s
+# 78 = configuration error reported by the start wrapper; restarting cannot fix it.
+RestartPreventExitStatus=78
+# The API closes the HTTP server and the database on SIGTERM.
+TimeoutStopSec=30s
+
+LimitNOFILE=65536
+
+# Hardening. The service needs to write only under /var/lib/brain, which
+# StateDirectory= keeps writable under ProtectSystem=strict.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=brain-api
+
+[Install]
+WantedBy=multi-user.target

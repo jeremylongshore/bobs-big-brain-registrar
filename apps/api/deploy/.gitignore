@@ -1,0 +1,4 @@
+# Operator files created beside compose.yaml. They hold a tenant id and may hold
+# secrets; never commit them.
+brain-api.env
+tokens.json

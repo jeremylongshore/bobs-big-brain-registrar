@@ -1,0 +1,30 @@
+# Build-context filter for apps/api/deploy/Dockerfile.
+#
+# BuildKit reads "<Dockerfile name>.dockerignore" next to the Dockerfile, so this
+# file applies even though the build context is the repo root. (A plain
+# ".dockerignore" in this directory would be ignored for a root context.)
+#
+# Allowlist: everything is excluded, then only what the build needs is put back.
+# This keeps a developer's node_modules, compiled dist, .git, local databases and
+# any untracked files in the checkout out of the image.
+*
+
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!tsconfig.base.json
+!apps
+!packages
+
+# Never take host build output: native addons compiled on the host would not
+# match the image, and a stale tsbuildinfo makes tsc skip emitting dist.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/coverage
+**/eval-results
+**/test-results.junit.xml
+**/.env
+**/.env.*
+**/*.env

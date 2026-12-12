@@ -1,0 +1,77 @@
+# Docker Compose file for the governed brain API.
+#
+# Quick start (the full sequence, including the first token, is in README.md):
+#
+#   cp brain-api.env.example brain-api.env      # then set TEAMKB_TENANT_ID in it
+#   docker compose --env-file brain-api.env up -d
+#
+# brain-api.env is used twice: `--env-file` lets Compose read TEAMKB_TENANT_ID
+# for the check below, and `env_file:` passes the whole file to the container.
+# Without `--env-file` (or with TEAMKB_TENANT_ID blank) Compose stops with
+# "set a tenant id in brain-api.env" before it creates anything.
+#
+# Variables read by this file (set them in brain-api.env or the shell):
+#   TEAMKB_TENANT_ID     required, no default
+#   BRAIN_API_IMAGE      image to run          (default: brain-api:local, built here)
+#   BRAIN_API_PUBLISH    host address:port     (default: 127.0.0.1:3847)
+
+name: brain-api
+
+services:
+  brain-api:
+    image: ${BRAIN_API_IMAGE:-brain-api:local}
+    # `docker compose build` builds the image from this checkout. To run a
+    # published image instead, set BRAIN_API_IMAGE and skip the build.
+    build:
+      context: ../../..
+      dockerfile: apps/api/deploy/Dockerfile
+
+    env_file:
+      - brain-api.env
+    environment:
+      # Required. Compose refuses to start when this is unset or empty; the
+      # container entrypoint checks again.
+      TEAMKB_TENANT_ID: ${TEAMKB_TENANT_ID:?set a tenant id in brain-api.env and pass --env-file brain-api.env}
+      # Pinned for the container layout; these override brain-api.env. The
+      # server listens on every interface INSIDE the container; what the outside
+      # can reach is decided by `ports:` below.
+      TEAMKB_API_HOST: 0.0.0.0
+      TEAMKB_API_PORT: '3847'
+      TEAMKB_BASE_PATH: /var/lib/brain
+      NODE_ENV: production
+
+    ports:
+      # Published on the loopback interface of the host only: nothing off this
+      # machine can connect. The API speaks plain HTTP and bearer tokens travel
+      # in the clear, so to serve other machines either
+      #   - keep this as it is and put a TLS-terminating reverse proxy on the
+      #     host in front of 127.0.0.1:3847, or
+      #   - publish on one private interface you trust (a VPN or internal
+      #     address), for example BRAIN_API_PUBLISH=10.0.0.5:3847.
+      # Publishing on 0.0.0.0 exposes the API on every interface, and ports
+      # published by Docker can bypass host firewall rules such as ufw. Only do
+      # that deliberately.
+      - '${BRAIN_API_PUBLISH:-127.0.0.1:3847}:3847'
+
+    volumes:
+      # All state: database, tokens.json, origin secret, revocation list, the
+      # export tree and derived search indexes. Back this volume up.
+      - brain-data:/var/lib/brain
+
+    # Health: the image's own HEALTHCHECK polls GET /api/health (no token
+    # needed; 200 when the database opens, 503 otherwise). `docker compose ps`
+    # shows the result. Nothing to configure here.
+
+    restart: unless-stopped
+
+    # The process writes only to the volume and /tmp.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  brain-data:
