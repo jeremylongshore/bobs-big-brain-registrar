@@ -52,7 +52,13 @@ describe('GET /api/auth/whoami', () => {
   it('reports an admin', async () => {
     const res = await whoami(ADMIN);
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ actor: 'jeremy', role: 'admin', agent: false, tenants: [] });
+    expect(res.json()).toEqual({
+      actor: 'jeremy',
+      role: 'admin',
+      agent: false,
+      tenants: [],
+      tenant: null,
+    });
   });
 
   it('reports a scoped member and is allowed for members', async () => {
@@ -63,11 +69,40 @@ describe('GET /api/auth/whoami', () => {
       role: 'member',
       agent: false,
       tenants: ['team-a'],
+      tenant: 'team-a',
     });
   });
 
   it('reports the agent flag', async () => {
     expect((await whoami(AGENT)).json()).toMatchObject({ actor: 'catalyst-lessons', agent: true });
+  });
+
+  it('reports the server tenant for an unscoped token; a multi-tenant token must name one', async () => {
+    const scoped = buildApp({
+      db,
+      silent: true,
+      serverTenant: 'acme',
+      tokens: [
+        { token: 'unscoped-token', actor: 'ada', role: 'member' },
+        { token: 'multi-token', actor: 'bob', role: 'member', tenants: ['team-a', 'team-b'] },
+        { token: 'single-token', actor: 'cy', role: 'member', tenants: ['team-a'] },
+      ],
+    });
+    await scoped.ready();
+    try {
+      const ask = (token: string) =>
+        scoped.inject({
+          method: 'GET',
+          url: '/api/auth/whoami',
+          headers: { authorization: `Bearer ${token}` },
+        });
+      expect((await ask('unscoped-token')).json()).toMatchObject({ tenants: [], tenant: 'acme' });
+      expect((await ask('single-token')).json()).toMatchObject({ tenant: 'team-a' });
+      // The tenancy guard answers before whoami: such a client sets its tenant explicitly.
+      expect((await ask('multi-token')).statusCode).toBe(400);
+    } finally {
+      await scoped.close();
+    }
   });
 
   it('rejects a missing or unknown token and never echoes a secret', async () => {

@@ -3,9 +3,9 @@
 #   container   ENTRYPOINT in Dockerfile
 #   systemd     ExecStart in brain-api.service
 #
-# The API has a built-in fallback tenant that it uses when TEAMKB_TENANT_ID is
-# unset or blank. A packaged install must never run on that fallback, so this
-# script refuses to start without an explicit tenant and then replaces itself
+# The API itself refuses to start without TEAMKB_TENANT_ID. This script checks
+# first so a packaged install stops with exit 78 (a configuration error the
+# service manager does not restart) and one clear line, then replaces itself
 # with the real command, unchanged.
 #
 # Exit 78 (EX_CONFIG) marks a configuration error rather than a crash;

@@ -24,6 +24,21 @@ export interface AppConfig {
   trustProxy: string[];
 }
 
+/**
+ * The tenant this server holds (TEAMKB_TENANT_ID). Required: there is no
+ * built-in tenant, so a server started without one stops instead of writing
+ * into somebody else's.
+ */
+export function requireTenantId(raw: string | undefined): string {
+  const value = raw?.trim() ?? '';
+  if (value === '') {
+    throw new Error(
+      'TEAMKB_TENANT_ID is not set: set it to the tenant this server holds (there is no default)',
+    );
+  }
+  return value;
+}
+
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
 /**

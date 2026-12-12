@@ -28,6 +28,8 @@ import { isAgentRequest } from '../middleware/api-key-auth.js';
  * hash and never persists it.
  *
  * @param registry     the token registry to revoke against (in-memory, immediate)
+ * @param serverTenant the tenant this server holds; whoami reports it as the
+ *                     effective tenant of an unscoped token.
  * @param revokedFile  path to the durable revocation list; when set,
  *                     revoke-by-actor appends to it so the ban survives a
  *                     restart. When unset (dev/tests), revocation is in-memory
@@ -37,6 +39,7 @@ export function registerAuthRoutes(
   app: FastifyInstance,
   registry: TokenRegistry,
   revokedFile?: string,
+  serverTenant?: string,
 ): void {
   app.get(
     '/api/auth/whoami',
@@ -45,17 +48,25 @@ export function registerAuthRoutes(
         tags: ['auth'],
         summary: "The calling token's own identity (any authenticated role)",
         description:
-          'Returns `{ actor, role, agent, tenants }` for the bearer token on the request, ' +
-          'so a client can show only the tools its role may call. Never returns a secret. ' +
+          'Returns `{ actor, role, agent, tenants, tenant }` for the bearer token on the request, ' +
+          'so a client can show only the tools its role may call. `tenant` is the tenant a ' +
+          "request without a tenantId acts on: the token's only tenant, the server's tenant " +
+          'for an unscoped token, or null when the token has several. Never returns a secret. ' +
           'Advisory for clients: every route still enforces its own role check.',
       },
     },
-    async (request) => ({
-      actor: request.actor ?? null,
-      role: request.role ?? null,
-      agent: isAgentRequest(request),
-      tenants: request.tenants ?? [],
-    }),
+    async (request) => {
+      const tenants = request.tenants ?? [];
+      const tenant =
+        tenants.length === 1 ? tenants[0]! : tenants.length === 0 ? (serverTenant ?? null) : null;
+      return {
+        actor: request.actor ?? null,
+        role: request.role ?? null,
+        agent: isAgentRequest(request),
+        tenants,
+        tenant,
+      };
+    },
   );
 
   app.post(

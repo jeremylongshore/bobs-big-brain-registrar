@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { createTestDatabase } from '@qmd-team-intent-kb/store';
 
 import { buildApp } from '../app.js';
-import { loadConfig, parseLogLevel, parsePositiveInt } from '../config.js';
+import { loadConfig, parseLogLevel, parsePositiveInt, requireTenantId } from '../config.js';
 
 // The log level, rate limit and body limit used to be parsed and then dropped
 // on the way to the app. These pin the parsing and that buildApp applies them.
@@ -20,6 +20,16 @@ describe('parsePositiveInt', () => {
     expect(() => parsePositiveInt('TEAMKB_RATE_LIMIT_MAX', raw, 100)).toThrow(
       /TEAMKB_RATE_LIMIT_MAX/,
     );
+  });
+});
+
+describe('requireTenantId', () => {
+  it('returns the trimmed tenant', () => {
+    expect(requireTenantId(' acme ')).toBe('acme');
+  });
+
+  it.each([undefined, '', '   '])('refuses %j: there is no default tenant', (raw) => {
+    expect(() => requireTenantId(raw)).toThrow(/TEAMKB_TENANT_ID is not set/);
   });
 });
 
