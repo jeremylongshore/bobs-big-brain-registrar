@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly hold expiry sweep
+
+[Timer]
+OnCalendar=*:07
+Persistent=true
+RandomizedDelaySec=60s
+Unit=bbb-hold-expire.service
+
+[Install]
+WantedBy=timers.target

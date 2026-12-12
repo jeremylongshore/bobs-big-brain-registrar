@@ -1,0 +1,13 @@
+[Unit]
+Description=Hourly hold expiry sweep (closes expired holds unpromoted)
+After=bbb-hold-expiry.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/bobs-big-brain/hold-expire.env
+ExecStart=/bin/bash ${BBB_REGISTRAR_ROOT}/scripts/bbb-hold-expire.sh
+WorkingDirectory=%h
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+TimeoutStartSec=120s

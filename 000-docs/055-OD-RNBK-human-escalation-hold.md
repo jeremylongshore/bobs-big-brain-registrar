@@ -230,7 +230,12 @@ pnpm vitest run packages/eval-surface/src/__tests__/hold-escalation.test.ts
   indistinguishable from that person. Flag automation tokens with `"agent": true`.
 - **Expiry needs a caller.** Holds are closed by `curator-cli holds expire`, by the plugin's govern
   sweep, or by the next resolve attempt. An overdue hold that nothing touches stays listed as
-  `expired`; it cannot be released in the meantime.
+  `expired`; it cannot be released in the meantime. `scripts/bbb-hold-expire.sh` is a scheduled
+  caller: it runs `holds expire` for `TEAMKB_TENANT_ID` (required; there is no default tenant),
+  logs each result, treats exit 3 (waiting for the notifier's final attempt) as success, and calls
+  the optional `TEAMKB_ALERT_CMD` when it cannot run or the curator fails. Its uninstalled hourly
+  units and environment file are `scripts/systemd/examples/bbb-hold-expire.*` and
+  `hold-expire.env.example`.
 - **`merge-govern` is unchanged.** The merge gate quarantines flagged rows as before and does not
   place holds.
 - **Rollback.** Reverting this change leaves held candidates as ordinary `quarantined` rows. Code
