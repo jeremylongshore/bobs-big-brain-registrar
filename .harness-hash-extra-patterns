@@ -7,3 +7,5 @@ scripts/crap-score.ts
 .harness-hash-extra-patterns
 scripts/harness-pin.sh
 scripts/harness-pin.node-test.mjs
+scripts/check-changed.sh
+.husky/pre-push

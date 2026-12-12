@@ -2,6 +2,16 @@
 
 This project uses **bd** (beads) for issue tracking. Run `bd onboard` to get started.
 
+## Essential commands
+
+```bash
+pnpm check:changed          # before every push: runs the tests your change touches, or every test when unsure
+pnpm check:changed --print  # show what it would run and why; runs nothing
+pnpm validate               # format check + lint + typecheck + every test
+```
+
+`check:changed` also runs from the pre-push hook on branch pushes, and is instant when the same tree already passed. It only narrows a local run: CI runs every test on every pull request. Its rules live in `scripts/check-changed.sh` (pinned by `.harness-hash`).
+
 ## Quick Reference
 
 ```bash
