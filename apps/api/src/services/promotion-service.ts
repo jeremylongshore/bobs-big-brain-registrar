@@ -53,6 +53,16 @@ const SUPERSESSION_THRESHOLD = DEFAULT_SUPERSESSION_THRESHOLD;
  * is returned) so the admin can fix the policy and retry — it is NOT marked
  * rejected the way the batch path does.
  */
+/** Options for {@link PromotionService.promoteCandidate}. */
+export interface PromoteOptions {
+  /**
+   * The approval is a person's review, made on the server (brain-admin), so it
+   * clears policy flags. It never clears a rejection, a hold, the disclosure
+   * gate, the origin gate or the import exclusion. Never set from an API request.
+   */
+  personClearsFlags?: boolean;
+}
+
 export class PromotionService {
   /**
    * @param originSecret  Per-installation origin secret for verifying candidate
@@ -91,7 +101,8 @@ export class PromotionService {
    * @throws 404 if the candidate does not exist.
    * @throws 400 if the candidate belongs to a different tenant than requested.
    * @throws 422 if the content carries a secret/PII (disclosure hard floor), is
-   *   already promoted, or policy rejects/flags it. Code `held_for_review` when a
+   *   already promoted, or policy rejects it, or flags it (unless
+   *   `options.personClearsFlags`). Code `held_for_review` when a
    *   hold trigger fired (K6): the candidate is put on a bounded human-escalation
    *   hold, which an approval cannot release.
    */
@@ -100,6 +111,7 @@ export class PromotionService {
     tenantId: string,
     promotedBy?: Author,
     promotionReason?: string,
+    options: PromoteOptions = {},
   ): CuratedMemory {
     const candidate = this.candidateRepo.findById(candidateId);
     if (candidate === null) {
@@ -279,11 +291,19 @@ export class PromotionService {
       );
     }
 
+    let reason = promotionReason;
     if (pipelineResult.outcome === 'flagged') {
       const flags = pipelineResult.flaggedBy ?? [];
-      throw unprocessable(
-        `Candidate flagged for manual review${flags.length > 0 ? ` (${flags.join(', ')})` : ''} — left in the inbox.`,
-      );
+      if (options.personClearsFlags !== true) {
+        throw unprocessable(
+          `Candidate flagged for manual review${flags.length > 0 ? ` (${flags.join(', ')})` : ''} — left in the inbox.`,
+        );
+      }
+      // A flag asks for a person's review, and this approval is that review.
+      // Only the server-side CLI sets personClearsFlags; no API caller can.
+      // The receipt names the flags the person approved over.
+      const over = `approved by a person over flags: ${flags.join(', ') || 'unnamed'}`;
+      reason = reason !== undefined && reason !== '' ? `${reason} (${over})` : over;
     }
 
     // Approved → promote atomically: inserts the memory, writes the 'promoted'
@@ -301,7 +321,7 @@ export class PromotionService {
         ...(minimumSensitivity !== undefined ? { minimumSensitivity } : {}),
         supersessions: supersessionPlan.matches,
         promotedBy,
-        promotionReason,
+        promotionReason: reason,
       },
       this.memoryRepo,
       this.auditRepo,
