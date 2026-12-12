@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type Database from 'better-sqlite3';
@@ -13,6 +16,12 @@ import { buildApp } from '../app.js';
 import { makeMemory } from './fixtures.js';
 
 const NOW = '2026-07-17T00:00:00.000Z';
+// The workspace root manifest carries the release version the API reports.
+const rootVersion = (
+  JSON.parse(
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../../package.json'), 'utf8'),
+  ) as { version: string }
+).version;
 
 describe('GET /api/health', () => {
   let db: Database.Database;
@@ -46,7 +55,7 @@ describe('GET /api/health', () => {
   it('returns the current API version', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/health' });
     const body = res.json<{ version: string }>();
-    expect(body.version).toBe('0.4.0');
+    expect(body.version).toBe(rootVersion);
   });
 
   // ─── Policy dormancy surfacing (5bm.10) ────────────────────────────────────

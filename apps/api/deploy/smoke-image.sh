@@ -9,7 +9,7 @@
 #
 #   1. without TEAMKB_TENANT_ID the container refuses to start (exit 78)
 #      and brain-admin init mints the first token into the empty volume
-#   2. GET  /api/health              -> 200, no token
+#   2. GET  /api/health              -> 200, no token, reporting a release version
 #   3. POST /api/search, no token    -> 401
 #   4. POST /api/search, wrong token -> 401
 #   5. GET  /api/auth/whoami, token  -> 200 and the expected actor
@@ -112,7 +112,12 @@ until [[ "$(code "$BASE/api/health")" == 200 ]]; do
   ((SECONDS < deadline)) || fail "/api/health did not answer 200 within ${TIMEOUT}s"
   sleep 1
 done
-say "GET /api/health (no token) -> 200  $(curl -s --max-time 10 "$BASE/api/health")"
+health="$(curl -s --max-time 10 "$BASE/api/health")"
+say "GET /api/health (no token) -> 200  $health"
+# The image must report its release (stamped into BUILD_VERSION by the build).
+reported="$(printf '%s' "$health" | grep -o '"version":"[^"]*"' | cut -d'"' -f4)"
+[[ "$reported" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || fail "/api/health reports version '${reported}', not a release version"
+say "health reports release version $reported"
 
 # What the server said at start: which search mode it chose and what it loaded.
 docker logs "$NAME" 2>&1 | grep -F '[teamkb-api]' | sed 's/^/smoke:   log: /' || true

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import { API_VERSION } from './version.js';
 
 /**
  * Register the OpenAPI 3.1 spec generator and Swagger UI.
@@ -26,7 +27,7 @@ export function registerOpenApi(app: FastifyInstance): void {
         title: 'qmd Team Intent KB API',
         description:
           'Control plane REST API for the governed team memory platform. Exposes candidate intake, curated memory lifecycle, governance policies, audit trail, and search.',
-        version: '0.4.0',
+        version: API_VERSION,
       },
       tags: [
         { name: 'health', description: 'Liveness and readiness probes' },

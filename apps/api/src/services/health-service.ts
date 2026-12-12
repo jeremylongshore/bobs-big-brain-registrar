@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { PolicyRepository, IndexStateRepository } from '@qmd-team-intent-kb/store';
 import { findUncoveredRuleTypes } from '@qmd-team-intent-kb/policy-engine';
+import { API_VERSION } from '../version.js';
 
 /** One active policy that leaves registered rules unenforced (5bm.10). */
 interface PolicyDormancy {
@@ -62,7 +63,7 @@ export class HealthService {
       status: dbConnected ? 'healthy' : 'degraded',
       uptime: Math.floor((Date.now() - this.startTime) / 1000),
       dbConnected,
-      version: '0.4.0',
+      version: API_VERSION,
     };
   }
 
