@@ -17,6 +17,14 @@
 # This narrows a local run only. CI still runs every test on every pull request.
 set -euo pipefail
 
+# A git hook exports GIT_DIR, GIT_INDEX_FILE and other variables that bind every
+# child git command to this repository. Tests that create their own repositories
+# would then commit to and reconfigure this one. Drop them before anything runs.
+# shellcheck disable=SC2046
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX \
+  GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+  $(git rev-parse --local-env-vars 2>/dev/null || true)
+
 BASE_REF="${CHECK_CHANGED_BASE:-origin/main}"
 
 # Paths that cannot change a test result.

@@ -2,7 +2,17 @@
 // git state or test run is involved. Run: node --test scripts/check-changed.node-test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -97,4 +107,65 @@ test('an unknown argument is refused', () => {
     encoding: 'utf8',
   });
   assert.equal(run.status, 2);
+});
+
+// Environment without any variable that binds git to a repository, so the
+// fixture below is never confused with the repository this test runs from.
+function unboundEnv(extra = {}) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')),
+  );
+  return { ...env, ...extra };
+}
+
+test('a run started from a git hook does not hand the repository binding to the tests', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'check-changed-hook-env-'));
+  try {
+    const git = (...args) => {
+      const run = spawnSync(
+        'git',
+        ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', ...args],
+        { cwd: dir, encoding: 'utf8', env: unboundEnv() },
+      );
+      assert.equal(run.status, 0, run.stderr);
+    };
+    mkdirSync(join(dir, 'scripts'));
+    mkdirSync(join(dir, 'bin'));
+    cpSync(join(root, 'scripts/check-changed.sh'), join(dir, 'scripts/check-changed.sh'));
+    writeFileSync(join(dir, '.gitignore'), 'bin/\nseen-env\n');
+    // Stands in for pnpm: records the git variables each test command would inherit.
+    writeFileSync(join(dir, 'bin/pnpm'), '#!/bin/sh\nenv | grep "^GIT_" >> "$SEEN_ENV"\nexit 0\n');
+    chmodSync(join(dir, 'bin/pnpm'), 0o755);
+    git('init', '-q');
+    git('add', '.');
+    git('commit', '-q', '-m', 'fixture');
+    writeFileSync(join(dir, 'unmapped.txt'), 'forces the full suite\n');
+    const seen = join(dir, 'seen-env');
+    writeFileSync(seen, '');
+
+    const run = spawnSync('bash', ['scripts/check-changed.sh'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: unboundEnv({
+        PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+        SEEN_ENV: seen,
+        CHECK_CHANGED_BASE: 'HEAD',
+        // What git exports to a hook in a linked worktree.
+        GIT_DIR: join(dir, '.git'),
+        GIT_WORK_TREE: dir,
+        GIT_INDEX_FILE: join(dir, '.git/index'),
+        GIT_PREFIX: '',
+      }),
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /verdict: full/);
+    assert.match(run.stdout, /check-changed: passed/);
+    assert.equal(
+      readFileSync(seen, 'utf8'),
+      '',
+      'test commands inherited git repository variables',
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
