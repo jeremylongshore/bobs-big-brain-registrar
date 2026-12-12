@@ -1,0 +1,78 @@
+# compose.tls.yaml — HTTPS in front of the brain API, layered on compose.yaml.
+#
+#   docker compose -f compose.yaml -f compose.tls.yaml --env-file brain-api.env up -d
+#
+# Needs Docker Compose 2.24 or later (for `ports: !reset`).
+#
+# What it changes:
+#   - adds `tls`, a Caddy reverse proxy that terminates HTTPS and forwards to
+#     the API over a private network;
+#   - removes the API's own published port: the only way in is through Caddy;
+#   - tells the API to believe X-Forwarded-For from Caddy's fixed address only,
+#     so each client keeps its own rate limit and no client can choose its own.
+#
+# Variables (set them in brain-api.env or the shell):
+#   BRAIN_API_DOMAIN        required: the host name clients use
+#   BRAIN_API_TLS           required, one of:
+#                             an e-mail address — a public certificate from
+#                               Let's Encrypt; BRAIN_API_DOMAIN must resolve to
+#                               this machine and ports 80 and 443 must be
+#                               reachable from the internet
+#                             internal — Caddy's own certificate authority, for
+#                               private networks; clients must trust its root
+#                               certificate (README.md shows how to copy it)
+#   BRAIN_API_HTTPS_PUBLISH host address:port for HTTPS (default 0.0.0.0:443)
+#   BRAIN_API_HTTP_PUBLISH  host address:port for HTTP (default 0.0.0.0:80):
+#                           certificate challenges and the redirect to HTTPS
+#   BRAIN_API_SUBNET        private network for the two containers
+#                           (default 10.231.247.0/28, chosen outside Docker's
+#                           own default pools; change it if your network uses it)
+#   BRAIN_API_PROXY_IP      Caddy's fixed address on that network
+#                           (default 10.231.247.10; must be inside the subnet)
+
+services:
+  brain-api:
+    ports: !reset []
+    environment:
+      TEAMKB_TRUST_PROXY: ${BRAIN_API_PROXY_IP:-10.231.247.10}
+    networks:
+      - brain
+
+  tls:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    depends_on:
+      - brain-api
+    environment:
+      BRAIN_API_DOMAIN: ${BRAIN_API_DOMAIN:?set BRAIN_API_DOMAIN to the host name clients use}
+      BRAIN_API_TLS: ${BRAIN_API_TLS:?set BRAIN_API_TLS to an e-mail address (public certificate) or internal}
+    ports:
+      - '${BRAIN_API_HTTPS_PUBLISH:-0.0.0.0:443}:443'
+      - '${BRAIN_API_HTTP_PUBLISH:-0.0.0.0:80}:80'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and keys, including the internal CA. Back this up too.
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      brain:
+        ipv4_address: ${BRAIN_API_PROXY_IP:-10.231.247.10}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  brain:
+    ipam:
+      config:
+        - subnet: ${BRAIN_API_SUBNET:-10.231.247.0/28}
+
+volumes:
+  caddy-data:
+  caddy-config:

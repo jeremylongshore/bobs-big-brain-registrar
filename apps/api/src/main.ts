@@ -143,6 +143,7 @@ async function main(): Promise<void> {
     qmdAdapter,
     indexRefresher,
     bindHost: config.host,
+    trustProxy: config.trustProxy,
     revokedFile,
     allowedChannels,
     originSecret,
