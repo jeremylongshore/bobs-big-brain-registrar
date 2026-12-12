@@ -294,6 +294,48 @@ describe('compose.yaml', () => {
   });
 });
 
+describe('compose.tls.yaml', () => {
+  const overlay = read(join(deployDir, 'compose.tls.yaml'));
+  const code = overlay
+    .split('\n')
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n');
+  const proxyDefault = /ipv4_address: \$\{BRAIN_API_PROXY_IP:-([\d.]+)\}/.exec(code)?.[1];
+  const subnetDefault = /subnet: \$\{BRAIN_API_SUBNET:-([\d.]+)\/(\d+)\}/.exec(code);
+
+  it('removes the API port, so the proxy is the only way in', () => {
+    expect(code).toMatch(/brain-api:\n\s+ports: !reset \[\]/);
+  });
+
+  it('trusts exactly the proxy address it assigns, inside its own subnet', () => {
+    expect(proxyDefault).toBeDefined();
+    expect(code).toContain(`TEAMKB_TRUST_PROXY: \${BRAIN_API_PROXY_IP:-${proxyDefault}}`);
+    const toInt = (ip: string) => ip.split('.').reduce((n, part) => n * 256 + Number(part), 0);
+    const bits = Number(subnetDefault?.[2]);
+    const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+    expect((toInt(proxyDefault!) & mask) >>> 0).toBe((toInt(subnetDefault![1]!) & mask) >>> 0);
+  });
+
+  it("keeps its default subnet out of Docker's own default pools", () => {
+    // Docker hands out 172.17.0.0/16-172.31.0.0/16 and 192.168.0.0/16 by default.
+    expect(subnetDefault?.[1]).not.toMatch(/^172\.(1[7-9]|2\d|3[01])\.|^192\.168\./);
+  });
+
+  it('pins the proxy image by digest and requires a domain and certificate mode', () => {
+    expect(code).toMatch(/image: caddy:[\w.-]+@sha256:[0-9a-f]{64}$/m);
+    expect(code).toMatch(/BRAIN_API_DOMAIN: \$\{BRAIN_API_DOMAIN:\?[^}]+\}/);
+    expect(code).toMatch(/BRAIN_API_TLS: \$\{BRAIN_API_TLS:\?[^}]+\}/);
+  });
+
+  it('mounts the Caddyfile that proxies to the API service', () => {
+    expect(code).toMatch(/- \.\/Caddyfile:\/etc\/caddy\/Caddyfile:ro$/m);
+    const caddyfile = read(join(deployDir, 'Caddyfile'));
+    expect(caddyfile).toMatch(/^\{\$BRAIN_API_DOMAIN\} \{$/m);
+    expect(caddyfile).toMatch(/^\s+tls \{\$BRAIN_API_TLS\}$/m);
+    expect(caddyfile).toMatch(/^\s+reverse_proxy brain-api:3847$/m);
+  });
+});
+
 describe('Dockerfile', () => {
   const dockerfile = read(join(deployDir, 'Dockerfile'));
   const instructions = dockerfile.split('\n').filter((line) => !/^\s*#/.test(line));

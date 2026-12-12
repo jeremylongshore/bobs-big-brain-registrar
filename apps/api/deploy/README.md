@@ -4,10 +4,11 @@ This folder packages `apps/api` — the governed brain API (bearer-token auth, S
 store, governed capture and search) — so it can run on a server you control. It
 offers two install paths:
 
-| Path                                      | Files                                                              | Proof so far                                                                                        |
-| ----------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| Container (Docker or Podman with Compose) | `Dockerfile`, `compose.yaml`, `brain-api.env.example`              | `smoke-image.sh` passes against a freshly built image on an empty volume (see "Checking it is up"). |
-| Bare Linux with systemd                   | `brain-api.service`, `brain-api-start.sh`, `brain-api.env.example` | `systemd-analyze verify` only. **Untested under a running systemd.**                                |
+| Path                                      | Files                                                              | Proof so far                                                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Container (Docker or Podman with Compose) | `Dockerfile`, `compose.yaml`, `brain-api.env.example`              | `smoke-image.sh` passes against a freshly built image on an empty volume (see "Checking it is up").                |
+| HTTPS in front of the container           | `compose.tls.yaml`, `Caddyfile`                                    | Run by hand with an `internal` certificate: see the PR that added it. **The public-certificate path is untested.** |
+| Bare Linux with systemd                   | `brain-api.service`, `brain-api-start.sh`, `brain-api.env.example` | `systemd-analyze verify` only. **Untested under a running systemd.**                                               |
 
 Both paths start through `brain-api-start.sh`, which refuses to start without
 `TEAMKB_TENANT_ID` (exit 78). The API code itself still has a built-in fallback
@@ -102,6 +103,51 @@ SLSA provenance). **No release has published it yet.** Once one has, set
 `BRAIN_API_IMAGE` to it, skip the build, and verify the signature with the
 `cosign verify` command in that workflow's comments.
 
+## HTTPS for other machines (container)
+
+`compose.tls.yaml` adds a Caddy reverse proxy in front of the API. Caddy
+terminates HTTPS on ports 443 and 80 (80 redirects to HTTPS and answers
+certificate challenges). The API's own port is no longer published, so Caddy is
+the only way in.
+
+Set two more values in `brain-api.env`:
+
+| Variable           | Value                                                                                                                                                                                               |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BRAIN_API_DOMAIN` | The host name clients use, for example `brain.example.com`.                                                                                                                                         |
+| `BRAIN_API_TLS`    | An e-mail address for a public certificate from Let's Encrypt (the name must resolve to this server and ports 80 and 443 must be reachable from the internet), or `internal` for a private network. |
+
+Then start with both files (needs Docker Compose 2.24 or later):
+
+```bash
+docker compose -f compose.yaml -f compose.tls.yaml --env-file brain-api.env up -d
+```
+
+With `internal`, Caddy signs the certificate with its own authority, and clients
+must trust that authority's root certificate:
+
+```bash
+docker compose -f compose.yaml -f compose.tls.yaml --env-file brain-api.env \
+  cp tls:/data/caddy/pki/authorities/local/root.crt ./brain-root.crt
+# then, for example: curl --cacert brain-root.crt https://brain.example.internal/api/health
+```
+
+The API believes the client address Caddy forwards (`TEAMKB_TRUST_PROXY` is set
+to Caddy's fixed address on the private network the overlay creates), so each
+client keeps its own rate limit. Caddy replaces any `X-Forwarded-For` a client
+sends, so no client can choose its own address. If `10.231.247.0/28` is already
+used on your network, set `BRAIN_API_SUBNET` and `BRAIN_API_PROXY_IP`
+(see the comments in `compose.tls.yaml`). The Caddy volumes hold the
+certificates and the internal authority's key: back them up with the brain's
+volume.
+
+The tailnet or VPN alternative still works: skip the overlay and publish on that
+interface with `BRAIN_API_PUBLISH` (traffic is then protected by the VPN, not
+by TLS).
+
+On the bare-Linux path, run your own reverse proxy on the host in front of
+`127.0.0.1:3847` and set `TEAMKB_TRUST_PROXY=127.0.0.1` in the env file.
+
 ## Bare-Linux install (systemd)
 
 Untested under a running systemd; treat this as a starting point.
@@ -176,9 +222,11 @@ on `PATH`, then `$HOME/.bun/bin/qmd`).
 
 ## What this does not do yet
 
-- **No TLS.** The API speaks plain HTTP and bearer tokens travel in the clear.
-  Keep the loopback binding and put a TLS-terminating reverse proxy in front, or
-  bind to one private interface you trust (a VPN address).
+- **TLS only through a proxy.** The API itself speaks plain HTTP. Use
+  `compose.tls.yaml`, your own reverse proxy, or a VPN; never publish port 3847
+  to an untrusted network.
+- **No sign-in other than bearer tokens.** Reaching it from public web apps
+  (OAuth) is a separate decision and is not offered here.
 - **Token changes need a restart** except `revoke --api`; the server reads
   `tokens.json` only at start.
 - **No qmd in the image**, so no citations from the container (see above).

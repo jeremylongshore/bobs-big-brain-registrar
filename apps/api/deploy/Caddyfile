@@ -1,0 +1,10 @@
+# Caddyfile for compose.tls.yaml. Values come from the tls service's
+# environment; see compose.tls.yaml for what each one means.
+{$BRAIN_API_DOMAIN} {
+	# An e-mail address: a public certificate over ACME. "internal": Caddy's
+	# own certificate authority.
+	tls {$BRAIN_API_TLS}
+	# Caddy sets X-Forwarded-For to the connecting client and ignores any
+	# value the client sent, so the API's trusted-proxy rule holds.
+	reverse_proxy brain-api:3847
+}

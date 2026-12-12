@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 import { resolveTeamKbPath } from '@qmd-team-intent-kb/common';
 
 /** Runtime configuration for the control plane API */
@@ -14,6 +16,41 @@ export interface AppConfig {
   rateLimitWindowMs: number;
   /** Maximum request body size in bytes (default 1MB) */
   maxBodySize: number;
+  /**
+   * Addresses or CIDR ranges of reverse proxies whose X-Forwarded-For the API
+   * believes (TEAMKB_TRUST_PROXY). Empty = believe no proxy: request.ip is the
+   * TCP peer. See {@link parseTrustProxy}.
+   */
+  trustProxy: string[];
+}
+
+/**
+ * Parse TEAMKB_TRUST_PROXY: a comma-separated list of IP addresses or CIDR
+ * ranges (`172.30.0.0/24`, `10.0.0.5`, `::1`). Unset or blank = trust none.
+ *
+ * Only a listed peer's X-Forwarded-For is believed, so a client connecting
+ * directly cannot set its own address and dodge the per-address rate limit.
+ * Anything that is not an address or a CIDR (including `true` or `*`, which
+ * would trust every peer) is refused at start rather than silently ignored.
+ */
+export function parseTrustProxy(raw: string | undefined): string[] {
+  if (raw === undefined || raw.trim() === '') return [];
+  const entries = raw
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
+  for (const entry of entries) {
+    const [address = '', prefix, extra] = entry.split('/');
+    const family = isIP(address);
+    const max = family === 4 ? 32 : 128;
+    const prefixOk = prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= max);
+    if (family === 0 || extra !== undefined || !prefixOk) {
+      throw new Error(
+        `TEAMKB_TRUST_PROXY: "${entry}" is not an IP address or CIDR range (example: 172.30.0.0/24)`,
+      );
+    }
+  }
+  return entries;
 }
 
 /**
@@ -43,5 +80,6 @@ export function loadConfig(): AppConfig {
     rateLimitMax: parseInt(process.env['TEAMKB_RATE_LIMIT_MAX'] ?? '100', 10),
     rateLimitWindowMs: parseInt(process.env['TEAMKB_RATE_LIMIT_WINDOW_MS'] ?? '60000', 10),
     maxBodySize: parseInt(process.env['TEAMKB_MAX_BODY_SIZE'] ?? '1048576', 10),
+    trustProxy: parseTrustProxy(process.env['TEAMKB_TRUST_PROXY']),
   };
 }

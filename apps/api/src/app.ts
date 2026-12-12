@@ -92,6 +92,12 @@ export interface AppDependencies {
    */
   bindHost?: string;
   /**
+   * Reverse proxies (IP addresses or CIDR ranges) whose X-Forwarded-For sets
+   * request.ip, so per-address rate limiting sees each client rather than the
+   * proxy. Empty or unset = no proxy is trusted.
+   */
+  trustProxy?: readonly string[];
+  /**
    * Path to the durable revocation list (default env `TEAMKB_REVOKED_FILE`,
    * else — set by `main.ts` — `~/.teamkb/revoked-actors.json`). Actors listed
    * here are revoked at boot, and `POST /api/auth/revoke-actor` appends to it so
@@ -156,7 +162,13 @@ export interface AppDependencies {
  */
 export function buildApp(deps: AppDependencies): FastifyInstance {
   const bodyLimit = deps.maxBodySize ?? 1_048_576;
-  const app = Fastify({ logger: !deps.silent, bodyLimit });
+  const app = Fastify({
+    logger: !deps.silent,
+    bodyLimit,
+    ...(deps.trustProxy !== undefined && deps.trustProxy.length > 0
+      ? { trustProxy: [...deps.trustProxy] }
+      : {}),
+  });
 
   registerRateLimiter(app, deps.rateLimitMax ?? 100, deps.rateLimitWindowMs ?? 60000);
   // The durable revocation list: actors banned here are revoked at boot, and
