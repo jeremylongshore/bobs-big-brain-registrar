@@ -147,6 +147,13 @@ A dry-run reports which patterns fired on the current content and on which line 
 only), which is how to choose `--lines`. `--replacement-title`
 replaces the title as well.
 
+A scheduled sweep finds such memories in the first place: `scripts/bbb-secret-sweep.sh` runs
+`curator-cli secret-sweep` read-only with the high-precision patterns, compares the finding ids with
+a baseline of known findings awaiting redaction, and fails (calling the optional `TEAMKB_ALERT_CMD`)
+only on a finding outside it. It needs `TEAMKB_TENANT_ID` (there is no default tenant) and never
+logs titles or matched text. Uninstalled daily units and an environment file are
+`scripts/systemd/examples/bbb-secret-sweep.*` and `secret-sweep.env.example`.
+
 ### 4.5 Exit codes
 
 `0` redacted, would redact, or already redacted · `3` refused · `4` redacted and receipted, but the
