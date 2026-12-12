@@ -3,6 +3,31 @@ import { join } from 'node:path';
 
 import { afterAll, inject } from 'vitest';
 
+// A git hook or `git rebase --exec` exports variables that bind every child git
+// command to the caller's repository. Tests here build their own repositories
+// in scratch directories; with the binding inherited they commit to and
+// reconfigure the caller's instead. This is the list `git rev-parse
+// --local-env-vars` prints. It is dropped in every lane and never restored.
+for (const key of [
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_CONFIG',
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_CONFIG_COUNT',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_IMPLICIT_WORK_TREE',
+  'GIT_GRAFT_FILE',
+  'GIT_INDEX_FILE',
+  'GIT_NO_REPLACE_OBJECTS',
+  'GIT_REPLACE_REF_BASE',
+  'GIT_PREFIX',
+  'GIT_SHALLOW_FILE',
+  'GIT_COMMON_DIR',
+]) {
+  delete process.env[key];
+}
+
 const liveFlags = ['DENSE', 'RERANK', 'RETRIEVAL'];
 const requested = liveFlags.some((kind) => process.env[`TEAMKB_TEST_LIVE_${kind}`] === '1');
 if (requested && process.env['TEAMKB_TEST_LIVE_LANE'] !== '1') {
