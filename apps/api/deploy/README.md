@@ -32,55 +32,47 @@ before exposing it to anyone.
 2. Create a tokens file (next section). In production mode the server refuses to
    start with no token at all.
 
-## The first token (as things work today)
+## Tokens: `brain-admin`
 
-There is no admin command for tokens yet; you write the file by hand. The file
-is a JSON array of records:
+`brain-admin` writes the tokens file for you. It stores each secret only as a
+salted scrypt hash, prints the plaintext once on stdout, and writes atomically
+under a lock. It reads and writes the files the server uses: `tokens.json` and
+`revoked-actors.json` in the data directory (`/var/lib/brain` in both layouts),
+or `TEAMKB_TOKENS_FILE` / `TEAMKB_REVOKED_FILE` when set.
 
-```json
-[
-  {
-    "token": "scrypt$<salt-hex>$<hash-hex>",
-    "actor": "alice",
-    "role": "admin",
-    "owner": true,
-    "tenants": ["your-team"]
-  }
-]
-```
+How to run it:
 
-| Field       | Meaning                                                                                                                                                                             |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `token`     | The bearer secret, stored as a salted scrypt hash. A plaintext value is also accepted and hashed when the server loads it, but then the plaintext sits in the file. Store the hash. |
-| `actor`     | The name recorded in the audit trail for everything this token does.                                                                                                                |
-| `role`      | `admin` may write and promote; `member` is read-only.                                                                                                                               |
-| `owner`     | Optional, admin only: may read owner-audience memories.                                                                                                                             |
-| `tenants`   | The tenants this token may use. Put your `TEAMKB_TENANT_ID` here. Absent or empty means no tenant restriction.                                                                      |
-| `agent`     | Optional: marks a token an automated agent runs under. It may recommend, not resolve, a human-review hold.                                                                          |
-| `expiresAt` | Optional ISO-8601 instant after which the token stops working.                                                                                                                      |
+- container: `docker compose --env-file brain-api.env run --rm brain-api node dist/admin/main.js <command>`
+- bare Linux: `sudo -u brain-api env TEAMKB_BASE_PATH=/var/lib/brain node /opt/brain-api/dist/admin/main.js <command>`
 
-To make a secret and its hash with the code the server itself uses (the
-container path; the plaintext never touches the host disk):
+| Command                                                                                                      | What it does                                                                                             |
+| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `init --tenant <id> --actor <name>`                                                                          | First token: an admin, tenant owner, bound to the tenant. Refuses if any token exists.                   |
+| `token mint --actor <name> [--role member\|admin] [--tenant <id>]... [--owner] [--agent] [--expires <when>]` | Another token. Defaults to a member on `TEAMKB_TENANT_ID`; `--all-tenants` drops the tenant restriction. |
+| `token list [--json]`                                                                                        | Id, status (live, expired, revoked), role, actor, tenants and expiry. Never prints a hash.               |
+| `token expire (--id <id> \| --actor <name>) [--at <when>]`                                                   | Sets an expiry, default now.                                                                             |
+| `token revoke --actor <name> [--reason <text>] [--api <url>]`                                                | Revokes every token of an actor, permanently.                                                            |
 
-```bash
-IMAGE=brain-api:local
-SECRET="$(docker run --rm --entrypoint node "$IMAGE" \
-  -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
-HASH="$(printf '%s' "$SECRET" | docker run --rm -i --entrypoint node "$IMAGE" \
-  --input-type=module -e '
-import { hashToken } from "/app/dist/auth/token-registry.js";
-let s = ""; for await (const c of process.stdin) s += c;
-process.stdout.write(hashToken(s.trim()));')"
-echo "give this to the person, once: $SECRET"
-```
+`<when>` is an ISO-8601 instant or a duration from now (`30d`, `12h`).
 
-On a bare-Linux install run the same `node` snippets from `/opt/brain-api`
-(`import { hashToken } from "/opt/brain-api/dist/auth/token-registry.js"`).
+**The server reads `tokens.json` once, at start.** After `init`, `mint` or
+`expire`, restart it. For an immediate cut-off, use `revoke --api
+http://127.0.0.1:3847` with an admin secret in `TEAMKB_ADMIN_TOKEN`: the running
+server revokes the actor at once and records it in `revoked-actors.json`.
+Without `--api`, `revoke` records the actor and the ban applies from the next
+start. A revoked actor name cannot get a new token; mint under a new name.
 
-Put the record in `tokens.json` inside the data directory (`/var/lib/brain` in
-both layouts), mode 0600, owned by the service user. The file is read once at
-start: restart after editing it. `POST /api/auth/revoke-actor` revokes every
-token of one actor immediately and records it in `revoked-actors.json`.
+A token record, for reference:
+
+| Field       | Meaning                                                                                                                                                   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `token`     | The salted scrypt hash. A plaintext value is also accepted and hashed at load, but then it sits in the file; `token list` marks such records `PLAINTEXT`. |
+| `actor`     | The name recorded in the audit trail for everything this token does.                                                                                      |
+| `role`      | `admin` may write and promote; `member` is read-only.                                                                                                     |
+| `owner`     | Admin only: may read owner-audience memories.                                                                                                             |
+| `tenants`   | The tenants the token may use. Absent means no tenant restriction.                                                                                        |
+| `agent`     | An automated agent's token. It may recommend, not resolve, a human-review hold.                                                                           |
+| `expiresAt` | ISO-8601 instant after which the token stops working.                                                                                                     |
 
 ## Container install
 
@@ -88,20 +80,17 @@ token of one actor immediately and records it in `revoked-actors.json`.
 cd apps/api/deploy
 cp brain-api.env.example brain-api.env      # set TEAMKB_TENANT_ID
 docker compose --env-file brain-api.env build
+# The first token, minted into the data volume before the first start: in
+# production mode the server refuses to start with no token at all.
+docker compose --env-file brain-api.env run --rm brain-api \
+  node dist/admin/main.js init --tenant your-team --actor alice
 docker compose --env-file brain-api.env up -d
 ```
 
+`init` prints the new secret once; hand it to the person it is for.
 `--env-file` is needed twice over: Compose reads `TEAMKB_TENANT_ID` from it for
 its own refusal check, and `env_file:` passes the whole file to the container.
 Without a tenant Compose stops before it creates anything.
-
-Put `tokens.json` into the volume (it is named `brain-api_brain-data`):
-
-```bash
-docker compose --env-file brain-api.env run --rm --entrypoint sh brain-api \
-  -c 'umask 077 && cat > /var/lib/brain/tokens.json' < tokens.json
-docker compose --env-file brain-api.env restart
-```
 
 The port is published on `127.0.0.1:3847` only. The container runs as uid
 10001 with a read-only root filesystem, no capabilities and no new privileges.
@@ -123,18 +112,22 @@ pnpm install --frozen-lockfile
 pnpm --filter @qmd-team-intent-kb/api... build
 pnpm --filter @qmd-team-intent-kb/api --prod deploy /opt/brain-api
 
-# 2. Service user, configuration, unit.
+# 2. Service user and configuration.
 sudo useradd --system --home-dir /var/lib/brain --shell /usr/sbin/nologin brain-api
 sudo install -d -m 0750 -o root -g brain-api /etc/brain-api
 sudo install -m 0640 -o root -g brain-api brain-api.env.example /etc/brain-api/brain-api.env
 sudoedit /etc/brain-api/brain-api.env          # set TEAMKB_TENANT_ID
+
+# 3. Data directory and the first token, before the first start: in production
+#    mode the server refuses to start with no token at all.
+sudo install -d -m 0700 -o brain-api -g brain-api /var/lib/brain
+sudo -u brain-api env TEAMKB_BASE_PATH=/var/lib/brain \
+  node /opt/brain-api/dist/admin/main.js init --tenant your-team --actor alice
+
+# 4. Unit.
 sudo cp brain-api.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now brain-api           # creates /var/lib/brain (0700)
-
-# 3. Tokens, then restart.
-sudo install -m 0600 -o brain-api -g brain-api tokens.json /var/lib/brain/tokens.json
-sudo systemctl restart brain-api
+sudo systemctl enable --now brain-api
 ```
 
 The Node that runs the service must be the same major version that built the
@@ -186,7 +179,8 @@ on `PATH`, then `$HOME/.bun/bin/qmd`).
 - **No TLS.** The API speaks plain HTTP and bearer tokens travel in the clear.
   Keep the loopback binding and put a TLS-terminating reverse proxy in front, or
   bind to one private interface you trust (a VPN address).
-- **No token admin command.** Tokens are written by hand as above.
+- **Token changes need a restart** except `revoke --api`; the server reads
+  `tokens.json` only at start.
 - **No qmd in the image**, so no citations from the container (see above).
 - **Four settings are parsed but do nothing:** `TEAMKB_LOG_LEVEL`,
   `TEAMKB_RATE_LIMIT_MAX`, `TEAMKB_RATE_LIMIT_WINDOW_MS`, `TEAMKB_MAX_BODY_SIZE`.
