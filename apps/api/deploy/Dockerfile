@@ -55,7 +55,9 @@ RUN pnpm --filter @qmd-team-intent-kb/api... build
 RUN --mount=type=cache,id=brain-api-pnpm-store,target=/pnpm-store \
     pnpm --filter @qmd-team-intent-kb/api --prod deploy --store-dir /pnpm-store /out \
     && test -f /out/dist/main.js \
-    && test -f /out/deploy/brain-api-start.sh
+    && test -f /out/deploy/brain-api-start.sh \
+    && node -p "require('./package.json').version" > /out/BUILD_VERSION \
+    && test -s /out/BUILD_VERSION
 
 
 # ---- Stage 2: runtime -------------------------------------------------------

@@ -13,6 +13,7 @@ import { PolicyService } from '../services/policy-service.js';
 import { HealthService } from '../services/health-service.js';
 import { ApiError } from '../errors.js';
 import { makeCandidate, makeMemory, makePolicy, NOW } from './fixtures.js';
+import { API_VERSION } from '../version.js';
 
 describe('CandidateService', () => {
   let db: Database.Database;
@@ -473,7 +474,7 @@ describe('HealthService', () => {
 
   it('check returns version string', () => {
     const status = service.check();
-    expect(status.version).toBe('0.4.0');
+    expect(status.version).toBe(API_VERSION);
   });
 
   it('check returns a non-negative uptime', () => {
