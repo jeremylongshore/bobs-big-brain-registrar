@@ -20,6 +20,9 @@ set -euo pipefail
 # A git hook exports GIT_DIR, GIT_INDEX_FILE and other variables that bind every
 # child git command to this repository. Tests that create their own repositories
 # would then commit to and reconfigure this one. Drop them before anything runs.
+# Absolute path of this file, taken before any directory change.
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+
 # shellcheck disable=SC2046
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX \
   GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
@@ -56,7 +59,7 @@ while (($#)); do
       break
       ;;
     -h | --help)
-      sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -70,13 +73,16 @@ done
 full_reason=''
 base=''
 if ((explicit == 0)); then
-  if base="$(git merge-base "$BASE_REF" HEAD 2>/dev/null)"; then
-    mapfile -t files < <({
-      git diff --name-only "$base"
-      git ls-files --others --exclude-standard
-    } | sort -u)
-  else
+  # Each git command is checked: a failed listing must never read as "no change".
+  # --no-renames lists both ends of a move, so moving a file into an ignored
+  # directory still shows the path it left.
+  if ! base="$(git merge-base "$BASE_REF" HEAD 2>/dev/null)"; then
     full_reason="cannot find a merge base with $BASE_REF"
+  elif ! tracked="$(git diff --name-only --no-renames "$base" 2>/dev/null)" ||
+    ! untracked="$(git ls-files --others --exclude-standard 2>/dev/null)"; then
+    full_reason="git could not list the changed files"
+  else
+    mapfile -t files < <(printf '%s\n%s\n' "$tracked" "$untracked" | sed '/^$/d' | sort -u)
   fi
 fi
 
@@ -176,7 +182,7 @@ tmp_index="$(mktemp)"
 if cp "$(git rev-parse --git-path index)" "$tmp_index" 2>/dev/null &&
   GIT_INDEX_FILE="$tmp_index" git add -A . >/dev/null 2>&1 &&
   tree="$(GIT_INDEX_FILE="$tmp_index" git write-tree 2>/dev/null)"; then
-  key="$(printf '%s %s %s' "$tree" "$base" "$(git hash-object "$0")" | git hash-object --stdin)"
+  key="$(printf '%s %s %s' "$tree" "$base" "$(git hash-object "$SELF")" | git hash-object --stdin)"
 fi
 rm -f "$tmp_index"
 

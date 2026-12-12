@@ -169,3 +169,65 @@ test('a run started from a git hook does not hand the repository binding to the 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// A scratch repository with real git state, for the cases --files cannot reach.
+function scratchRepo(build) {
+  const dir = mkdtempSync(join(tmpdir(), 'check-changed-listing-'));
+  const git = (...args) => {
+    const run = spawnSync(
+      'git',
+      ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', ...args],
+      { cwd: dir, encoding: 'utf8', env: unboundEnv() },
+    );
+    assert.equal(run.status, 0, run.stderr);
+  };
+  try {
+    mkdirSync(join(dir, 'scripts'));
+    mkdirSync(join(dir, '000-docs'));
+    cpSync(join(root, 'scripts/check-changed.sh'), join(dir, 'scripts/check-changed.sh'));
+    writeFileSync(join(dir, 'tool.txt'), 'tracked\n');
+    writeFileSync(join(dir, '000-docs/note.md'), 'tracked\n');
+    git('init', '-q');
+    git('add', '.');
+    git('commit', '-q', '-m', 'fixture');
+    build(dir, git);
+    const run = spawnSync('bash', ['scripts/check-changed.sh', '--print'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: unboundEnv({ CHECK_CHANGED_BASE: 'HEAD' }),
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    return run.stdout;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('a docs-only change in real git state runs nothing', () => {
+  const out = scratchRepo((dir) => writeFileSync(join(dir, '000-docs/note.md'), 'edited\n'));
+  assert.match(out, /verdict: none/);
+});
+
+test('a file moved into an ignored directory still counts as changed where it left', () => {
+  const out = scratchRepo((dir, git) => git('mv', 'tool.txt', '000-docs/tool.txt'));
+  assert.match(out, /verdict: full/);
+});
+
+test('a git diff that fails is not read as no change', () => {
+  const out = scratchRepo((dir, git) => {
+    writeFileSync(join(dir, '000-docs/note.md'), 'edited\n');
+    // A missing order file makes `git diff` exit 128.
+    git('config', 'diff.orderFile', join(dir, 'no-such-order-file'));
+  });
+  assert.match(out, /verdict: full/);
+  assert.match(out, /git could not list the changed files/);
+});
+
+test('help works from a subdirectory', () => {
+  const run = spawnSync('bash', ['check-changed.sh', '--help'], {
+    cwd: join(root, 'scripts'),
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Usage:/);
+});
