@@ -65,6 +65,11 @@ export interface AppDependencies {
   /** Logger level when not silent (TEAMKB_LOG_LEVEL). Default: info. */
   logLevel?: string;
   /**
+   * The tenant this server holds (TEAMKB_TENANT_ID). Reported by whoami as the
+   * effective tenant of an unscoped token, so clients need no built-in tenant.
+   */
+  serverTenant?: string;
+  /**
    * Optional single shared key for bearer auth — back-compat. Promoted to one
    * admin token (actor "shared"). If both this and `tokens` are unset, auth is
    * skipped (dev mode).
@@ -278,7 +283,7 @@ export function buildApp(deps: AppDependencies): FastifyInstance {
     registerGraphRoutes(scope, linksRepo, memoryRepo);
     // Live token revocation — admin-only, cuts a token off without a restart.
     // The revoked-file path lets revoke-by-actor persist durably.
-    registerAuthRoutes(scope, tokenRegistry, revokedFile);
+    registerAuthRoutes(scope, tokenRegistry, revokedFile, deps.serverTenant);
   });
 
   return app;

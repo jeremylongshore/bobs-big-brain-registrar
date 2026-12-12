@@ -17,7 +17,7 @@
  *   TEAMKB_API_HOST     — bind interface (default 127.0.0.1)
  *   TEAMKB_API_KEY      — bearer token; required when NODE_ENV=production
  *   TEAMKB_DB_PATH      — SQLite path (default ~/.teamkb/data/teamkb.db)
- *   TEAMKB_TENANT_ID    — tenant scope for qmd isolation (default intent-solutions)
+ *   TEAMKB_TENANT_ID    — the tenant this server holds; required, no default
  *   TEAMKB_EXPORT_DIR   — git-exporter output dir qmd indexes (default ~/.teamkb/kb-export)
  *   TEAMKB_DENSE_ENABLED — dense retrieval is on by default; set false only for emergency rollback
  *   TEAMKB_REVOKED_FILE — durable revoke-by-actor list (default ~/.teamkb/revoked-actors.json)
@@ -40,7 +40,7 @@ import {
 import { getDefaultDenseConfig, QmdAdapter } from '@qmd-team-intent-kb/qmd-adapter';
 import { loadBrainignoreRuleset } from '@qmd-team-intent-kb/curator';
 import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
+import { loadConfig, requireTenantId } from './config.js';
 import { loadTokenRecords } from './auth/token-registry.js';
 import type { QmdQueryPort } from './services/search-service.js';
 import { buildIndexRefresher } from './services/index-refresher.js';
@@ -48,6 +48,7 @@ import type { IndexRefresher } from './services/index-refresher.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
+  const tenantId = requireTenantId(process.env['TEAMKB_TENANT_ID']);
   const approvalFile = process.env['TEAMKB_STALENESS_APPROVAL_FILE']?.trim();
   // This opt-in mutation lane cannot create or migrate its reviewed store at boot.
   const db = approvalFile
@@ -56,7 +57,6 @@ async function main(): Promise<void> {
 
   // Attempt to wire qmd-backed cited search. If qmd is not installed or its
   // index is unavailable, run SQLite-only so the surface still answers.
-  const tenantId = process.env['TEAMKB_TENANT_ID']?.trim() || 'intent-solutions';
   const exportDir = resolve(process.env['TEAMKB_EXPORT_DIR'] ?? resolveTeamKbPath('kb-export'));
   // Freshness probe (D2): adapter.health() reports stalenessSeconds from the
   // governed store — seconds since the oldest promotion the index has not
@@ -148,6 +148,7 @@ async function main(): Promise<void> {
     rateLimitMax: config.rateLimitMax,
     rateLimitWindowMs: config.rateLimitWindowMs,
     maxBodySize: config.maxBodySize,
+    serverTenant: tenantId,
     revokedFile,
     allowedChannels,
     originSecret,

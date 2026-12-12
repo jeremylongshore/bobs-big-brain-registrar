@@ -11,8 +11,9 @@ offers two install paths:
 | Bare Linux with systemd                   | `brain-api.service`, `brain-api-start.sh`, `brain-api.env.example` | `systemd-analyze verify` only. **Untested under a running systemd.**                                               |
 
 Both paths start through `brain-api-start.sh`, which refuses to start without
-`TEAMKB_TENANT_ID` (exit 78). The API code itself still has a built-in fallback
-tenant; this packaging never relies on it.
+`TEAMKB_TENANT_ID` (exit 78). The API itself has no built-in tenant either: it
+stops at start without one. `GET /api/auth/whoami` reports the tenant a token
+acts on (`tenant`), so clients need no tenant of their own.
 
 Nothing here is certified as production-ready. Read "What this does not do yet"
 before exposing it to anyone.
