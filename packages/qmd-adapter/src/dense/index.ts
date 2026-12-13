@@ -15,4 +15,4 @@ export {
   DEFAULT_DENSE_MAX_DOC_CHARS,
   DEFAULT_DENSE_BATCH_SIZE,
 } from './dense-indexer.js';
-export type { DenseIndexReport, DenseIndexerOptions } from './dense-indexer.js';
+export type { DenseIndexReport, DenseIndexerOptions, DensePendingReport } from './dense-indexer.js';

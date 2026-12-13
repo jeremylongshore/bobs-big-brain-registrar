@@ -19,6 +19,11 @@
  *                                       # measured from TEAMKB_DB_PATH / <base>/teamkb.db when
  *                                       # present — no brain DB → gate reports "unmeasured" and
  *                                       # passes, so the CI fixture canary stays green)
+ *   node dist/cli.js canary --max-dense-pending 50
+ *                                       # ALSO fail if more than 50 exported docs have no
+ *                                       # current embedding (dense-coverage gate; skipped
+ *                                       # when dense is off). With --heal, the reindex
+ *                                       # syncs dense before the re-check.
  *
  * Tenant + paths resolve from the same env the rest of INTKB uses:
  *   TEAMKB_TENANT_ID  (default: intent-solutions — the live brain's tenant)
@@ -195,6 +200,19 @@ export async function run(argv: string[], deps: CliDeps = {}): Promise<number> {
       }
       maxStalenessSeconds = value;
     }
+    // Dense-coverage gate: opt-in via --max-dense-pending. Same rule as the
+    // staleness gate: an invalid value is a usage error, never a skipped gate.
+    let maxDensePending: number | undefined;
+    const denseIdx = rest.indexOf('--max-dense-pending');
+    if (denseIdx !== -1) {
+      const raw = rest[denseIdx + 1];
+      const value = raw === undefined || !/^\d+$/.test(raw) ? Number.NaN : Number(raw);
+      if (!Number.isSafeInteger(value)) {
+        errLog('usage: qmd-index canary [--heal] [--max-dense-pending <whole number of docs>]');
+        return 2;
+      }
+      maxDensePending = value;
+    }
     const stalenessProbe =
       maxStalenessSeconds !== undefined
         ? (deps.makeStalenessProbe ?? makeStoreStalenessProbe)(tenantId, env)
@@ -204,13 +222,14 @@ export async function run(argv: string[], deps: CliDeps = {}): Promise<number> {
       heal,
       maxStalenessSeconds,
       stalenessProbe,
+      maxDensePending,
     });
     log(formatCanaryReport(report));
     return report.healthy ? 0 : 1;
   }
 
   errLog(
-    'usage: qmd-index <reindex [--timeout-ms <ms>]|canary [--heal] [--timeout-ms <ms>] [--max-staleness-seconds <seconds>]|scrub-index [--dry-run] [--json] [--scan-fragments-file <path>]>',
+    'usage: qmd-index <reindex [--timeout-ms <ms>]|canary [--heal] [--timeout-ms <ms>] [--max-staleness-seconds <seconds>] [--max-dense-pending <docs>]|scrub-index [--dry-run] [--json] [--scan-fragments-file <path>]>',
   );
   return 2;
 }

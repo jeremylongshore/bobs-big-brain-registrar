@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockQmdExecutor } from '../executor/mock-executor.js';
 import { QmdAdapter } from '../adapter.js';
 import {
@@ -212,6 +212,107 @@ describe('runSearchCanary', () => {
   });
 });
 
+describe('runSearchCanary dense-coverage gate', () => {
+  /** A stand-in adapter: controls always hit; dense pending is scripted. */
+  function fakeAdapter(opts: {
+    denseEnabled: boolean;
+    pending: Array<{ pending: number; totalDocs: number } | null>;
+  }) {
+    const denseSync = vi.fn(async () => null);
+    const adapter = {
+      boundTenantId: TENANT,
+      denseEnabled: opts.denseEnabled,
+      densePending: vi.fn(() => opts.pending.shift() ?? null),
+      search: {
+        search: vi.fn(async () => ({ ok: true, value: [{ file: 'qmd://kb-curated/a.md' }] })),
+      },
+      ensureCollections: vi.fn(async () => ({ ok: true, value: [] })),
+      update: vi.fn(async () => ({ ok: true, value: undefined })),
+      denseSync,
+    };
+    return adapter as unknown as QmdAdapter & { denseSync: typeof denseSync };
+  }
+  const controls = [{ query: 'audit chain receipts' }];
+
+  it('is skipped when not requested', async () => {
+    const adapter = fakeAdapter({
+      denseEnabled: true,
+      pending: [{ pending: 900, totalDocs: 1000 }],
+    });
+    const report = await runSearchCanary(adapter, TENANT, { controls });
+    expect(report.healthy).toBe(true);
+    expect(report).not.toHaveProperty('dense');
+  });
+
+  it('is skipped when the adapter has no dense arm', async () => {
+    const adapter = fakeAdapter({ denseEnabled: false, pending: [] });
+    const report = await runSearchCanary(adapter, TENANT, { controls, maxDensePending: 0 });
+    expect(report.healthy).toBe(true);
+    expect(report).not.toHaveProperty('dense');
+  });
+
+  it('passes at or under the threshold', async () => {
+    const adapter = fakeAdapter({ denseEnabled: true, pending: [{ pending: 5, totalDocs: 100 }] });
+    const report = await runSearchCanary(adapter, TENANT, { controls, maxDensePending: 5 });
+    expect(report.healthy).toBe(true);
+    expect(report.dense).toEqual({ pending: 5, totalDocs: 100, maxPending: 5, passed: true });
+  });
+
+  it('fails over the threshold even when every control hits (the frozen dense index)', async () => {
+    const adapter = fakeAdapter({
+      denseEnabled: true,
+      pending: [{ pending: 913, totalDocs: 19099 }],
+    });
+    const report = await runSearchCanary(adapter, TENANT, { controls, maxDensePending: 50 });
+    expect(report.healthy).toBe(false);
+    expect(report.dense?.passed).toBe(false);
+    expect(report.controls.every((c) => c.passed)).toBe(true);
+  });
+
+  it('passes when the count cannot be taken', async () => {
+    const adapter = fakeAdapter({ denseEnabled: true, pending: [null] });
+    const report = await runSearchCanary(adapter, TENANT, { controls, maxDensePending: 0 });
+    expect(report.healthy).toBe(true);
+    expect(report.dense).toEqual({ pending: null, totalDocs: null, maxPending: 0, passed: true });
+  });
+
+  it('heals by reindexing (which syncs dense) and reports the re-measured count', async () => {
+    const adapter = fakeAdapter({
+      denseEnabled: true,
+      pending: [
+        { pending: 913, totalDocs: 19099 },
+        { pending: 0, totalDocs: 19099 },
+      ],
+    });
+    const report = await runSearchCanary(adapter, TENANT, {
+      controls,
+      maxDensePending: 50,
+      heal: true,
+    });
+    expect(adapter.denseSync).toHaveBeenCalledTimes(1);
+    expect(report.healthy).toBe(true);
+    expect(report.healed).toEqual({ attempted: true, reindexOk: true, recheckHealthy: true });
+    expect(report.dense).toEqual({ pending: 0, totalDocs: 19099, maxPending: 50, passed: true });
+  });
+
+  it('stays unhealthy when the heal leaves dense behind', async () => {
+    const adapter = fakeAdapter({
+      denseEnabled: true,
+      pending: [
+        { pending: 913, totalDocs: 19099 },
+        { pending: 900, totalDocs: 19099 },
+      ],
+    });
+    const report = await runSearchCanary(adapter, TENANT, {
+      controls,
+      maxDensePending: 50,
+      heal: true,
+    });
+    expect(report.healthy).toBe(false);
+    expect(report.healed?.recheckHealthy).toBe(false);
+  });
+});
+
 describe('formatCanaryReport', () => {
   it('labels a healthy report', () => {
     const out = formatCanaryReport({
@@ -245,6 +346,26 @@ describe('formatCanaryReport', () => {
     expect(out).toContain('SEARCH DEGRADED');
     expect(out).toContain('index staleness -> 90000s (max 86400s)');
     expect(out).toContain('[FAIL] index staleness');
+  });
+
+  it('renders the dense gate', () => {
+    const text = formatCanaryReport({
+      healthy: false,
+      tenantId: TENANT,
+      controls: [],
+      dense: { pending: 913, totalDocs: 19099, maxPending: 50, passed: false },
+    });
+    expect(text).toContain('[FAIL] dense pending -> 913 of 19099 docs (max 50)');
+  });
+
+  it('renders an uncounted dense gate as passing', () => {
+    const text = formatCanaryReport({
+      healthy: true,
+      tenantId: TENANT,
+      controls: [],
+      dense: { pending: null, totalDocs: null, maxPending: 50, passed: true },
+    });
+    expect(text).toContain('[OK ] dense pending -> uncounted (max 50)');
   });
 
   it('renders an unmeasured staleness gate as passing', () => {

@@ -26,7 +26,11 @@ import {
   EMBEDDINGGEMMA_QUERY_PREFIX,
 } from './dense/embed-client.js';
 import { DenseVecIndex, type DenseSearchHit } from './dense/dense-index.js';
-import { DenseIndexer, type DenseIndexReport } from './dense/dense-indexer.js';
+import {
+  DenseIndexer,
+  type DenseIndexReport,
+  type DensePendingReport,
+} from './dense/dense-indexer.js';
 import { QMD_WEIGHTS_MANIFEST } from './weights/weights-manifest.js';
 
 /** How many native FTS5 hits to feed the fusion (pre scope-filter). */
@@ -67,6 +71,10 @@ export class QmdAdapter {
   /** The tenant this adapter serves (read-only; used by the search canary's fail-closed guard). */
   get boundTenantId(): string {
     return this.tenantId;
+  }
+  /** True when this adapter has a dense (embedding) arm configured. */
+  get denseEnabled(): boolean {
+    return this.dense !== null;
   }
 
   constructor(config: QmdAdapterConfig, executor?: QmdExecutor) {
@@ -307,6 +315,20 @@ export class QmdAdapter {
         totalDocs: 0,
         serviceDown: true,
       };
+    }
+  }
+
+  /**
+   * How far the dense index is behind the export tree, read-only (nothing is
+   * embedded or removed). `null` when the dense arm is not configured or the
+   * count could not be taken.
+   */
+  densePending(): DensePendingReport | null {
+    if (this.dense === null) return null;
+    try {
+      return this.dense.indexer.pending();
+    } catch {
+      return null;
     }
   }
 

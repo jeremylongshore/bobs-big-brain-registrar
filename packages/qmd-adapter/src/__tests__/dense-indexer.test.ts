@@ -323,6 +323,24 @@ describe('DenseIndexer (B4) — incremental embed sweep over the export tree', (
     expect(stub.embeddingRequestCount).toBe(0);
   });
 
+  it('pending() counts new and changed docs without embedding or removing anything', async () => {
+    const indexer = makeIndexer();
+    expect(indexer.pending()).toEqual({ pending: 3, totalDocs: 3 });
+    expect(stub.embeddingRequestCount).toBe(0);
+
+    await indexer.sync();
+    expect(indexer.pending()).toEqual({ pending: 0, totalDocs: 3 });
+
+    writeFileSync(join(exportDir, 'curated', 'a.md'), '# Doc A, now about retention');
+    writeFileSync(join(exportDir, 'guides', 'h.md'), '# Guide H about restores');
+    unlinkSync(join(exportDir, 'curated', 'b.md'));
+    const before = stub.embeddingRequestCount;
+    expect(indexer.pending()).toEqual({ pending: 2, totalDocs: 3 });
+    expect(stub.embeddingRequestCount).toBe(before);
+    // The vanished doc is still stored: pending() never removes.
+    expect(index.entries().map((e) => e.docId)).toContain('qmd://kb-curated/b.md');
+  });
+
   it('first sync embeds every exportable doc with qmd:// citation ids', async () => {
     const report = await makeIndexer().sync();
     expect(report).toMatchObject({ embedded: 3, removed: 0, skipped: 0, serviceDown: false });

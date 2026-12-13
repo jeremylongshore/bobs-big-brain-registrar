@@ -63,6 +63,14 @@ export interface DenseIndexReport {
  * is the recall/cost knee. Raising this re-embeds every doc on the next sweep
  * (the content hash changes) — deliberate.
  */
+/** How far the dense index is behind the export tree ({@link DenseIndexer.pending}). */
+export interface DensePendingReport {
+  /** Exportable docs with no embedding, or whose text changed since. */
+  pending: number;
+  /** Exportable docs on disk. */
+  totalDocs: number;
+}
+
 export const DEFAULT_DENSE_MAX_DOC_CHARS = 2000;
 /**
  * Start with single-document requests so embedders with limited request
@@ -147,12 +155,11 @@ export class DenseIndexer {
     return null;
   }
 
-  /**
-   * Bring the dense index up to date with the export tree: embed new/changed
-   * docs (batched), remove vanished ones, leave unchanged ones untouched.
-   */
-  async sync(): Promise<DenseIndexReport> {
-    // On-disk truth: every exportable doc, with the exact text we would embed.
+  /** On-disk truth: every exportable doc, with the exact text we would embed. */
+  private scanDisk(): Map<
+    string,
+    { collection: string; text: string; contentHash: string; snippet: string }
+  > {
     const onDisk = new Map<
       string,
       { collection: string; text: string; contentHash: string; snippet: string }
@@ -177,7 +184,31 @@ export class DenseIndexer {
         });
       }
     }
+    return onDisk;
+  }
 
+  /**
+   * How far the dense index is behind the export tree, without embedding or
+   * removing anything: `pending` counts docs a {@link sync} would embed (new,
+   * or text changed). Docs the embedder refused as data-poison stay pending,
+   * so callers gate on a threshold rather than zero.
+   */
+  pending(): DensePendingReport {
+    const onDisk = this.scanDisk();
+    const stored = new Map(this.index.entries().map((e) => [e.docId, e.contentHash]));
+    let pending = 0;
+    for (const [docId, info] of onDisk) {
+      if (stored.get(docId) !== info.contentHash) pending++;
+    }
+    return { pending, totalDocs: onDisk.size };
+  }
+
+  /**
+   * Bring the dense index up to date with the export tree: embed new/changed
+   * docs (batched), remove vanished ones, leave unchanged ones untouched.
+   */
+  async sync(): Promise<DenseIndexReport> {
+    const onDisk = this.scanDisk();
     const stored = new Map(this.index.entries().map((e) => [e.docId, e.contentHash]));
 
     const toEmbed: string[] = [];
