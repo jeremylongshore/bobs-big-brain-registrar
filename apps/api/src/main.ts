@@ -25,6 +25,10 @@
  *                         (H3; default: team-mcp,local-mcp)
  *   TEAMKB_ORIGIN_SECRET — per-installation origin-token secret override (H1;
  *                         default: auto-generated ~/.teamkb/origin-secret, 0600)
+ *   TEAMKB_INDEX_REFRESH_INTERVAL_SECONDS — opt-in: re-index the tenant whenever it
+ *                         is stale, checked this often (10..86400; unset/0 = off).
+ *                         For servers where nothing else re-indexes after
+ *                         promotions made outside the API (the container image).
  */
 import { resolve } from 'node:path';
 import {
@@ -44,6 +48,12 @@ import { loadConfig, requireTenantId } from './config.js';
 import { loadTokenRecords } from './auth/token-registry.js';
 import type { QmdQueryPort } from './services/search-service.js';
 import { buildIndexRefresher } from './services/index-refresher.js';
+import {
+  parseRefreshIntervalSeconds,
+  serializeRefresher,
+  startStaleIndexRefresh,
+  type StaleIndexRefresh,
+} from './services/stale-index-refresh.js';
 import type { IndexRefresher } from './services/index-refresher.js';
 
 async function main(): Promise<void> {
@@ -69,6 +79,10 @@ async function main(): Promise<void> {
     stalenessProbe: () => indexStateRepo.stalenessSeconds(tenantId),
   });
 
+  // Parsed before anything starts, so a bad value refuses to boot.
+  const refreshIntervalSeconds = parseRefreshIntervalSeconds(
+    process.env['TEAMKB_INDEX_REFRESH_INTERVAL_SECONDS'],
+  );
   let qmdAdapter: QmdQueryPort | undefined;
   let indexRefresher: IndexRefresher | undefined;
   const health = await adapter.health();
@@ -76,7 +90,9 @@ async function main(): Promise<void> {
     qmdAdapter = adapter;
     // D1: a promote through this API triggers export→reindex after the
     // promotion commits, so the memory is searchable immediately.
-    indexRefresher = buildIndexRefresher({ db, adapter, exportDir });
+    // Serialized: the routes and the opt-in stale-index timer share it, and two
+    // concurrent export→reindex runs on one tenant index must not overlap.
+    indexRefresher = serializeRefresher(buildIndexRefresher({ db, adapter, exportDir }));
     process.stderr.write(
       `[teamkb-api] qmd wired — cited search enabled (tenant=${tenantId}, qmd=${health.version ?? '?'})\n`,
     );
@@ -162,8 +178,10 @@ async function main(): Promise<void> {
   });
   await app.ready();
 
+  let staleRefresh: StaleIndexRefresh | undefined;
   const shutdown = async (signal: string): Promise<void> => {
     process.stderr.write(`[teamkb-api] Received ${signal}, shutting down\n`);
+    staleRefresh?.stop();
     try {
       await app.close();
       db.close();
@@ -179,6 +197,24 @@ async function main(): Promise<void> {
 
   await app.listen({ port: config.port, host: config.host });
   process.stderr.write(`[teamkb-api] Listening on http://${config.host}:${config.port}\n`);
+
+  if (refreshIntervalSeconds !== null) {
+    if (indexRefresher === undefined) {
+      process.stderr.write(
+        '[teamkb-api] stale-index refresh requested but qmd is unavailable; not started\n',
+      );
+    } else {
+      staleRefresh = startStaleIndexRefresh({
+        refresher: indexRefresher,
+        tenantId,
+        staleness: () => indexStateRepo.stalenessSeconds(tenantId),
+        intervalSeconds: refreshIntervalSeconds,
+      });
+      process.stderr.write(
+        `[teamkb-api] stale-index refresh every ${refreshIntervalSeconds}s (tenant=${tenantId})\n`,
+      );
+    }
+  }
 }
 
 main().catch((err: unknown) => {

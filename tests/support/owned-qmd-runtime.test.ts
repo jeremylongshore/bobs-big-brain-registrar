@@ -9,6 +9,7 @@ import {
   existsSync,
   chmodSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -19,6 +20,7 @@ import { parseArgs } from 'node:util';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  RUNTIME_PROFILES,
   hostPlatform,
   inventory,
   projectLock,
@@ -681,6 +683,41 @@ describe('lock-projection source closure copier', () => {
     return graph;
   }
 
+  it('creates a private root by default, a shared root on request, and records it', () => {
+    const f = copyFixture();
+    f.copy();
+    expect(statSync(f.target).mode & 0o777).toBe(0o700);
+    expect(inventory(f.target).entries[''].mode).toBe(0o700);
+
+    const shared = join(f.base, 'shared');
+    copyRuntimeClosure({
+      sourceRoot: f.root,
+      target: shared,
+      projection: f.projection,
+      graph: f.graph,
+      rootMode: 0o755,
+    });
+    // Set explicitly, so the process umask cannot change what is recorded.
+    expect(statSync(shared).mode & 0o777).toBe(0o755);
+    expect(inventory(shared).entries[''].mode).toBe(0o755);
+  });
+
+  it('refuses any other root mode before creating anything', () => {
+    const f = copyFixture();
+    for (const rootMode of [0o777, 0o750, 0o644]) {
+      expect(() =>
+        copyRuntimeClosure({
+          sourceRoot: f.root,
+          target: f.target,
+          projection: f.projection,
+          graph: f.graph,
+          rootMode,
+        }),
+      ).toThrow('Unsupported runtime root mode');
+    }
+    expect(existsSync(f.target)).toBe(false);
+  });
+
   it('preserves synthetic built-file bytes/modes and locked override edges after relocation', () => {
     const f = copyFixture();
     const result = f.copy();
@@ -776,5 +813,102 @@ describe('lock-projection source closure copier', () => {
     f.graph.directories['zod@4.6.7'].push('alternate-zod');
     expect(f.copy).toThrow(/unequal installed source copies/);
     expect(existsSync(f.target)).toBe(false);
+  });
+});
+
+describe('keyword-only staging profile', () => {
+  /** The base lock plus a host-compatible optional local-model binary under qmd. */
+  const lockWithModelBinary = () => {
+    const base = lock();
+    base.packages['@node-llama-cpp/fixture-cpu@1.0.0'] = {
+      resolution: { integrity: 'sha512-model-binary' },
+    } as never;
+    (base.snapshots['@tobilu/qmd@2.9.0'].optionalDependencies as Record<string, string>)[
+      '@node-llama-cpp/fixture-cpu'
+    ] = '1.0.0';
+    (base.snapshots as Record<string, unknown>)['@node-llama-cpp/fixture-cpu@1.0.0'] = {};
+    return base;
+  };
+  const installModelBinary = (modules: string) => {
+    const dir = join(modules, '@node-llama-cpp/fixture-cpu');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ name: '@node-llama-cpp/fixture-cpu', version: '1.0.0' }),
+    );
+  };
+
+  it('omits only @node-llama-cpp optional packages', () => {
+    expect(RUNTIME_PROFILES['keyword-only'].omitOptionalPrefixes).toEqual(['@node-llama-cpp/']);
+  });
+
+  it('without a profile, a missing host-compatible model binary is still refused', () => {
+    const f = fixture();
+    const projection = projectLock(lockWithModelBinary(), 'packages/qmd-runtime');
+    expect(() => verifyGraph(f.root, projection, hostPlatform())).toThrow(
+      'Required or host-compatible optional dependency missing: @node-llama-cpp/fixture-cpu',
+    );
+  });
+
+  it('records the omission with the profile as its reason', () => {
+    const f = fixture();
+    const projection = projectLock(lockWithModelBinary(), 'packages/qmd-runtime');
+    const graph = verifyGraph(f.root, projection, hostPlatform(), { profile: 'keyword-only' });
+    expect(graph.missingOptional).toContainEqual({
+      parent: '@tobilu/qmd@2.9.0',
+      name: '@node-llama-cpp/fixture-cpu',
+      snapshot: '@node-llama-cpp/fixture-cpu@1.0.0',
+      reasons: ['profile:keyword-only'],
+    });
+  });
+
+  it('never visits an omitted package even when it is installed', () => {
+    const f = fixture();
+    installModelBinary(f.modules);
+    const projection = projectLock(lockWithModelBinary(), 'packages/qmd-runtime');
+    const graph = verifyGraph(f.root, projection, hostPlatform(), {
+      sourceWorkspace: true,
+      profile: 'keyword-only',
+    });
+    expect(Object.keys(graph.directories)).not.toContain('@node-llama-cpp/fixture-cpu@1.0.0');
+    expect(graph.missingOptional.map((entry) => entry.name)).toContain(
+      '@node-llama-cpp/fixture-cpu',
+    );
+  });
+
+  it('refuses an unknown profile name', () => {
+    const f = fixture();
+    expect(() =>
+      verifyGraph(f.root, f.projection, hostPlatform(), { profile: 'no-such-profile' }),
+    ).toThrow('Unsupported runtime profile: no-such-profile');
+  });
+
+  it('runtime verification repeats the profile the manifest names, and only that one', () => {
+    const f = fixture();
+    const projection = projectLock(lockWithModelBinary(), 'packages/qmd-runtime');
+    const graph = verifyGraph(f.root, projection, hostPlatform(), { profile: 'keyword-only' });
+    const write = (extra: Record<string, unknown>) =>
+      writeFileSync(
+        join(f.root, 'runtime-manifest.json'),
+        JSON.stringify({
+          schema: 'bbb-qmd-runtime/v1',
+          projection,
+          graph,
+          inventory: inventory(f.root, { omit: ['runtime-manifest.json'] }),
+          platform: hostPlatform(),
+          nodeAbi: process.versions.modules,
+          ...extra,
+        }),
+      );
+    write({ profile: 'keyword-only' });
+    expect(() => verifyRuntime(f.root)).not.toThrow();
+    // The same tree without the profile in its manifest is a full runtime
+    // missing a model binary: refused.
+    write({});
+    expect(() => verifyRuntime(f.root)).toThrow(
+      'Required or host-compatible optional dependency missing',
+    );
+    write({ profile: 'everything-optional' });
+    expect(() => verifyRuntime(f.root)).toThrow('Unsupported runtime profile');
   });
 });

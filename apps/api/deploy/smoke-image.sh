@@ -16,6 +16,10 @@
 #   6. POST /api/search, token       -> 200 with a hits array
 #   7. the process runs as a non-root user
 #   8. Docker's own health check reports "healthy"
+#   9. the image's owned qmd runtime was selected (cited search on)
+#  10. a capture promoted through the API is found with a qmd:// citation
+#  11. a capture approved with brain-admin (outside the API) is found with a
+#      qmd:// citation once the API's stale-index check re-indexes
 #
 # The port is published on 127.0.0.1 only, on a free port chosen by Docker.
 # Everything it creates (one container, one volume) is removed on exit.
@@ -42,6 +46,8 @@ NAME="${PREFIX}-$$"
 VOLUME="${NAME}-data"
 TENANT="smoke-tenant"
 ACTOR="smoke-admin"
+# Short stale-index interval so check 11 does not wait the image default (60 s).
+REFRESH="${SMOKE_REFRESH_SECONDS:-10}"
 
 for tool in docker curl; do
   command -v "$tool" >/dev/null 2>&1 || {
@@ -93,6 +99,7 @@ say "brain-admin init minted the first token into empty volume $VOLUME (hash onl
 docker run -d --name "$NAME" "${HARDENING[@]}" \
   -e "TEAMKB_TENANT_ID=$TENANT" \
   -e "TEAMKB_API_PORT=$CPORT" \
+  -e "TEAMKB_INDEX_REFRESH_INTERVAL_SECONDS=$REFRESH" \
   -p "127.0.0.1::$CPORT" \
   -v "$VOLUME:/var/lib/brain" \
   "$IMAGE" >/dev/null
@@ -161,5 +168,56 @@ until [[ "$(docker inspect -f '{{.State.Health.Status}}' "$NAME")" == healthy ]]
   sleep 2
 done
 say "docker health status: healthy"
+
+# 9. The image's owned qmd runtime is selected, so search is cited.
+docker logs "$NAME" 2>&1 | grep -qF 'qmd wired — cited search enabled' ||
+  fail "the API did not wire the image's qmd runtime (no 'qmd wired' line)"
+say "qmd wired from the image's owned runtime"
+
+# Capture one candidate through the API; prints its id. The server, not this
+# body, owns author, trust level and tenant.
+capture() {
+  local id now body got
+  id="$(cat /proc/sys/kernel/random/uuid)"
+  now="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+  body="$(printf '{"id":"%s","status":"inbox","source":"claude_session","content":"%s","title":"%s","category":"convention","trustLevel":"medium","author":{"type":"human","id":"%s"},"tenantId":"%s","metadata":{"filePaths":[],"tags":[]},"prePolicyFlags":{"potentialSecret":false,"lowConfidence":false,"duplicateSuspect":false},"capturedAt":"%s"}' \
+    "$id" "$1" "$2" "$ACTOR" "$TENANT" "$now")"
+  got="$(code -X POST "$BASE/api/candidates" -H 'content-type: application/json' \
+    -H "Authorization: Bearer $SECRET" -d "$body")"
+  [[ "$got" == 201 ]] || fail "POST /api/candidates returned $got, expected 201"
+  printf '%s' "$id"
+}
+# Wait until a search for $1 returns a qmd:// citation, or fail after $2 seconds.
+cited() {
+  local out deadline=$((SECONDS + $2))
+  while :; do
+    out="$(curl -s --max-time 30 -X POST "$BASE/api/search" -H 'content-type: application/json' \
+      -H "Authorization: Bearer $SECRET" \
+      -d "{\"query\":\"$1\",\"pagination\":{\"page\":1,\"pageSize\":5}}")"
+    [[ "$out" == *'qmd://'* ]] && return 0
+    ((SECONDS < deadline)) || fail "no qmd:// citation for '$1' within $2 s: $out"
+    sleep 2
+  done
+}
+
+# 10. Promote through the API: the route answers only after it has re-indexed
+# (export + qmd + native + dense), which takes seconds, and longer if the
+# startup refresh is still running, so this call gets a longer limit than code().
+id="$(capture 'The harbor ferry leaves at seven on weekdays.' 'Harbor ferry schedule')"
+got="$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 \
+  -X POST "$BASE/api/candidates/$id/promote?tenantId=$TENANT" \
+  -H "Authorization: Bearer $SECRET" || true)"
+[[ "$got" == 200 ]] || fail "promote through the API returned $got, expected 200"
+cited harbor 30
+say "API promotion -> searchable with a qmd:// citation"
+
+# 11. Approve outside the API (brain-admin): only the stale-index check can
+# pick this up.
+id="$(capture 'Lighthouse keepers log the lamp hours every night.' 'Lighthouse lamp log')"
+docker exec "$NAME" node dist/admin/main.js candidates approve \
+  --id "$id" --actor "$ACTOR" --reason 'image smoke' --tenant "$TENANT" >/dev/null ||
+  fail "brain-admin candidates approve failed"
+cited lighthouse $((REFRESH * 4 + 30))
+say "brain-admin approval -> searchable with a qmd:// citation (stale-index check)"
 
 say "PASS — $IMAGE"

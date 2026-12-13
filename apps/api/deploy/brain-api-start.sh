@@ -21,6 +21,13 @@ case "${TEAMKB_TENANT_ID:-}" in
     ;;
 esac
 
+# Select the image's owned qmd runtime unless the operator chose one. The file
+# is written at build time and is read-only to the runtime user.
+if [ -z "${TEAMKB_QMD_RUNTIME:-}" ] && [ -r /app/deploy/qmd-runtime.json ]; then
+  TEAMKB_QMD_RUNTIME="$(cat /app/deploy/qmd-runtime.json)"
+  export TEAMKB_QMD_RUNTIME
+fi
+
 if [ "$#" -eq 0 ]; then
   echo "brain-api: no command given to start" >&2
   exit 64

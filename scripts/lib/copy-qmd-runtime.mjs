@@ -27,7 +27,11 @@ export function copyRuntimeClosure({
   projection,
   graph,
   maxBytes = MAX_RUNTIME_BYTES,
+  // 0o700 keeps a host candidate private to the user who staged it. An image
+  // build passes 0o755: there root owns the runtime and another user runs it.
+  rootMode = 0o700,
 }) {
+  if (rootMode !== 0o700 && rootMode !== 0o755) throw new Error('Unsupported runtime root mode');
   sourceRoot = realpathSync(sourceRoot);
   target = resolve(target);
   const plans = new Map();
@@ -81,6 +85,8 @@ export function copyRuntimeClosure({
   if (!plans.has(projection.root)) throw new Error('Selected production qmd missing');
   // The target must be fresh. Existing directories/files are never overwritten.
   mkdirSync(target, { mode: 0o700 });
+  // Explicit, so the recorded mode never depends on the process umask.
+  chmodSync(target, rootMode);
   for (const plan of plans.values()) {
     mkdirSync(plan.destination, { recursive: true });
     // Copy directories/files first, links last: no write follows a copied link.

@@ -189,8 +189,28 @@ function locate(root, from, name, lookups = new Set()) {
   }
 }
 
-export function verifyGraph(root, projection, platform, { sourceWorkspace = false } = {}) {
+/**
+ * Named staging profiles. A profile omits optional dependencies by package-name
+ * prefix; each omission is recorded in the graph's missingOptional with the
+ * reason `profile:<name>`, and the manifest names the profile so verification
+ * repeats the same omission. `keyword-only` drops node-llama-cpp's prebuilt
+ * local-model binaries (CPU, CUDA, Vulkan, Metal): qmd's keyword commands
+ * (collection add, update, search) never load them, and they are ~700 MB.
+ */
+export const RUNTIME_PROFILES = Object.freeze({
+  'keyword-only': Object.freeze({ omitOptionalPrefixes: Object.freeze(['@node-llama-cpp/']) }),
+});
+
+function profileRules(profile) {
+  if (profile === undefined) return null;
+  if (!Object.hasOwn(RUNTIME_PROFILES, profile))
+    throw new Error(`Unsupported runtime profile: ${String(profile)}`);
+  return RUNTIME_PROFILES[profile];
+}
+
+export function verifyGraph(root, projection, platform, { sourceWorkspace = false, profile } = {}) {
   root = realpathSync(root);
+  const rules = profileRules(profile);
   const directories = {};
   const missingOptional = [];
   const seen = new Set();
@@ -208,6 +228,20 @@ export function verifyGraph(root, projection, platform, { sourceWorkspace = fals
     if (!directories[id].includes(dir)) directories[id].push(dir);
     for (const kind of ['dependencies', 'optionalDependencies']) {
       for (const [name, childId] of Object.entries(expected[kind])) {
+        // Checked before any lookup, so an installed omitted package is never
+        // visited, copied or counted, in the source tree or the staged copy.
+        if (
+          kind === 'optionalDependencies' &&
+          rules?.omitOptionalPrefixes.some((prefix) => name.startsWith(prefix))
+        ) {
+          missingOptional.push({
+            parent: id,
+            name,
+            snapshot: childId,
+            reasons: [`profile:${profile}`],
+          });
+          continue;
+        }
         const child = locate(root, dir, name, lookups);
         if (!child) {
           const reasons = excludedBy(projection.nodes[childId], platform);
@@ -408,7 +442,9 @@ export function verifyRuntime(root) {
   const actual = inventory(root, { omit: ['runtime-manifest.json'] });
   if (JSON.stringify(actual) !== JSON.stringify(manifest.inventory))
     throw new Error('Runtime inventory mismatch');
-  const graph = verifyGraph(root, manifest.projection, manifest.platform);
+  const graph = verifyGraph(root, manifest.projection, manifest.platform, {
+    profile: manifest.profile,
+  });
   verifyLayout(actual, graph);
   if (JSON.stringify(graph) !== JSON.stringify(manifest.graph))
     throw new Error('Runtime graph mismatch');

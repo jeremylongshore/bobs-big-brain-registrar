@@ -15,7 +15,9 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import {
+  RUNTIME_PROFILES,
   hostPlatform,
   inventory,
   projectLock,
@@ -47,6 +49,41 @@ const git = (...args) => {
 };
 const platform = hostPlatform();
 
+/*
+ * --profile <name>      stage a named profile (RUNTIME_PROFILES), e.g. keyword-only.
+ * --source-commit <sha> image-build mode: the build context has no .git, so the
+ *                       source commit is DECLARED by the builder (CI passes the
+ *                       checked-out SHA), not observed. The manifest says so, and
+ *                       marks the candidate as possibly uncommitted because no
+ *                       working tree was inspected; sourceFiles hashes still bind
+ *                       the exact staging inputs.
+ * --shared              create the runtime root 0755 instead of 0700, for an image
+ *                       where root owns the runtime and another user runs it. The
+ *                       mode is recorded in the manifest inventory like any other.
+ */
+const { values: options } = parseArgs({
+  options: {
+    profile: { type: 'string' },
+    'source-commit': { type: 'string' },
+    shared: { type: 'boolean' },
+  },
+  strict: true,
+});
+const profile = options.profile;
+if (profile !== undefined && !Object.hasOwn(RUNTIME_PROFILES, profile))
+  throw new Error(`Unknown staging profile: ${profile}`);
+const declaredCommit = options['source-commit'];
+if (declaredCommit !== undefined && !/^[0-9a-f]{40}$/.test(declaredCommit))
+  throw new Error('--source-commit must be a full 40-character lowercase commit SHA');
+/** Observed git state, or the declared commit with no working-tree observation. */
+const sourceState = () =>
+  declaredCommit === undefined
+    ? {
+        head: git('rev-parse', 'HEAD'),
+        status: git('status', '--porcelain', '--untracked-files=normal'),
+      }
+    : { head: declaredCommit, status: null };
+
 function packageContents(base, graph) {
   return Object.fromEntries(
     Object.entries(graph.directories).map(([id, paths]) => {
@@ -63,8 +100,7 @@ function stage() {
   if (Number(process.versions.node.split('.')[0]) < 22)
     throw new Error('Staging requires Node>=22');
   const before = hashes();
-  const sourceHead = git('rev-parse', 'HEAD');
-  const workingTreeStatus = git('status', '--porcelain', '--untracked-files=normal');
+  const { head: sourceHead, status: workingTreeStatus } = sourceState();
   // Metadata/parser only: no qmd CLI or native package entrypoint is loaded.
   const qmdRequire = createRequire(
     realpathSync(join(root, 'node_modules/@tobilu/qmd/package.json')),
@@ -72,7 +108,7 @@ function stage() {
   const { parse } = qmdRequire('yaml');
   const lock = parse(readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8'));
   const projection = projectLock(lock, 'packages/qmd-runtime');
-  const sourceGraph = verifyGraph(root, projection, platform, { sourceWorkspace: true });
+  const sourceGraph = verifyGraph(root, projection, platform, { sourceWorkspace: true, profile });
   const sourceContents = packageContents(root, sourceGraph);
   const sourceBytes = Object.values(sourceContents).reduce((sum, entry) => sum + entry.bytes, 0);
   if (sourceBytes > 2 * 1024 ** 3) throw new Error('Source closure exceeds 2 GiB staging budget');
@@ -81,7 +117,13 @@ function stage() {
   let packaging;
   let phase = 'copy';
   try {
-    packaging = copyRuntimeClosure({ sourceRoot: root, target, projection, graph: sourceGraph });
+    packaging = copyRuntimeClosure({
+      sourceRoot: root,
+      target,
+      projection,
+      graph: sourceGraph,
+      rootMode: options.shared ? 0o755 : 0o700,
+    });
     for (const file of [
       'package.json',
       'README.md',
@@ -100,7 +142,7 @@ function stage() {
     phase = 'inventory';
     const files = inventory(target);
     phase = 'graph';
-    const graph = verifyGraph(target, projection, platform);
+    const graph = verifyGraph(target, projection, platform, { profile });
     phase = 'layout';
     verifyLayout(files, graph);
     phase = 'source-content';
@@ -109,14 +151,18 @@ function stage() {
       throw new Error('Staged dependency content differs from installed source closure');
     }
     phase = 'source-guards';
+    const after = sourceState();
     if (
-      git('rev-parse', 'HEAD') !== sourceHead ||
-      git('status', '--porcelain', '--untracked-files=normal') !== workingTreeStatus ||
+      after.head !== sourceHead ||
+      after.status !== workingTreeStatus ||
       JSON.stringify(hashes()) !== JSON.stringify(before)
     ) {
       throw new Error('Source or lock changed during candidate staging');
     }
-    const freshSourceGraph = verifyGraph(root, projection, platform, { sourceWorkspace: true });
+    const freshSourceGraph = verifyGraph(root, projection, platform, {
+      sourceWorkspace: true,
+      profile,
+    });
     if (JSON.stringify(freshSourceGraph) !== JSON.stringify(sourceGraph)) {
       throw new Error('Installed source dependency edges changed during staging');
     }
@@ -130,13 +176,23 @@ function stage() {
       .map(([name, entry]) => ({ path: name, sha256: entry.sha256 }));
     const manifest = {
       schema: 'bbb-qmd-runtime/v1',
-      sourceSnapshot: {
-        baseCommit: sourceHead,
-        uncommittedCandidate: workingTreeStatus !== '',
-        workingTreeStatusSha256: sha256(workingTreeStatus),
-        meaning:
-          'Base commit plus explicit working-tree source hashes; the base commit alone may not contain candidate files.',
-      },
+      ...(profile === undefined ? {} : { profile }),
+      sourceSnapshot:
+        workingTreeStatus === null
+          ? {
+              baseCommit: sourceHead,
+              uncommittedCandidate: true,
+              observation: 'declared',
+              meaning:
+                'Commit declared by the image build (no .git in its context); no working tree was inspected, so the candidate may differ from that commit. sourceFiles hashes bind the exact inputs.',
+            }
+          : {
+              baseCommit: sourceHead,
+              uncommittedCandidate: workingTreeStatus !== '',
+              workingTreeStatusSha256: sha256(workingTreeStatus),
+              meaning:
+                'Base commit plus explicit working-tree source hashes; the base commit alone may not contain candidate files.',
+            },
       sourceHead,
       sourceFiles: before,
       lockSha256: before['pnpm-lock.yaml'],
@@ -162,6 +218,9 @@ function stage() {
     writeFileSync(join(target, 'runtime-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, {
       mode: 0o600,
     });
+    // A shared runtime is read by a user other than its owner, and the manifest
+    // is read on every selection. It holds hashes and paths, no secrets.
+    if (options.shared) chmodSync(join(target, 'runtime-manifest.json'), 0o644);
     phase = 'manifest-verification';
     verifyRuntime(target);
     process.stdout.write(
