@@ -43,7 +43,7 @@ export function qmdKey(collection: string, path: string): string {
  * stored path equals the file name. Names it would rewrite (spaces, dots,
  * leading dashes, nested paths) are not mapped; a row for one of them is
  * treated as stale and is re-added by the next `qmd update`. The identity rule
- * here mirrors qmd 2.5.3's `handelize` last-segment cleaning.
+ * here mirrors qmd's `handelize` last-segment cleaning (identical in 2.5.3 and 2.9.0).
  */
 export function isHandelizeIdentity(name: string): boolean {
   if (name.includes('/') || name.includes('___')) return false;

@@ -43,7 +43,7 @@ Arguments are passed literally. Its children remain in the caller's process grou
 The owned launcher supports MCP stdio, and refuses any parsed `--http` option
 before starting qmd, including reordered and `--http=...` forms. This applies even
 on help or non-MCP commands. Actual `--` literal arguments and flag-shaped string
-option values remain unchanged. The parser follows the pinned qmd 2.5.3 grammar;
+option values remain unchanged. The parser follows the pinned qmd 2.9.0 grammar (55 options);
 review it when changing that CLI. This is a launcher capability restriction, not
 a patch to the included HTTP server: invoking qmd dist directly or using an
 explicit external/global binary is outside this control. Previously staged

@@ -4,7 +4,14 @@ import type { ExportTruth, ExportedDoc } from './export-truth.js';
 import { memoryIdOfPath, qmdKey } from './export-truth.js';
 import { hasTable, loadVecIfNeeded } from './sqlite-open.js';
 import type { TableShape } from './schema-guard.js';
-import { DENSE_INDEX_SCHEMA, NATIVE_INDEX_SCHEMA, QMD_INDEX_SCHEMA } from './schema-guard.js';
+import {
+  DENSE_INDEX_SCHEMA,
+  NATIVE_INDEX_SCHEMA,
+  QMD_INDEX_SCHEMA,
+  QMD_INDEX_STRICT,
+  QMD_TRANSIENT_FTS_TABLE,
+  type StrictTables,
+} from './schema-guard.js';
 
 /**
  * The three per-tenant index files and, for each, how to find what must go
@@ -30,6 +37,12 @@ export interface RemovalCounts {
   cacheRows: number;
   /** native `files` bookkeeping rows dropped so the next refresh re-reads the export. */
   fileRows: number;
+  /** qmd 2.9 `document_metadata` + `document_metadata_values` rows (front matter) not backed by a kept document. */
+  metadataRows: number;
+  /** qmd 2.9 `file_sync_state` rows (path + content hash) not backed by a kept document. */
+  syncRows: number;
+  /** Leftover qmd 2.9 FTS rebuild/snapshot tables (copies of document text), dropped. */
+  transientTables: number;
 }
 
 export function emptyCounts(): RemovalCounts {
@@ -42,6 +55,9 @@ export function emptyCounts(): RemovalCounts {
     orphanVectors: 0,
     cacheRows: 0,
     fileRows: 0,
+    metadataRows: 0,
+    syncRows: 0,
+    transientTables: 0,
   };
 }
 
@@ -72,8 +88,10 @@ export interface IndexFileKind {
   /** Path relative to the tenant directory. */
   relativePath: string;
   schema: readonly TableShape[];
-  /** vec0 table that needs sqlite-vec loaded to read or delete from. */
-  vecTable: string | null;
+  /** When set, tables outside {@link schema} and these patterns are refused. */
+  strict?: StrictTables;
+  /** vec0 tables that need sqlite-vec loaded to read or delete from. */
+  vecTables: readonly string[];
   plan: (db: Database.Database, ctx: PlanContext) => FilePlan;
 }
 
@@ -160,6 +178,49 @@ function planQmd(db: Database.Database, ctx: PlanContext): FilePlan {
     : [];
   counts.orphanVectors = orphanVectors.length;
 
+  // qmd 2.9: rows keyed by document id. Anything not tied to a kept document goes,
+  // including rows with no document id (qmd rebuilds them on the next update).
+  const orphanByDocument = (table: string): number[] =>
+    hasTable(db, table)
+      ? (
+          db.prepare(`SELECT rowid AS r, document_id AS d FROM "${table}"`).all() as Array<{
+            r: number;
+            d: number | null;
+          }>
+        )
+          .filter((row) => row.d === null || !keepIds.has(row.d))
+          .map((row) => row.r)
+      : [];
+  const metadataRowids = orphanByDocument('document_metadata');
+  const metadataValueRowids = orphanByDocument('document_metadata_values');
+  const syncRowids = orphanByDocument('file_sync_state');
+  counts.metadataRows = metadataRowids.length + metadataValueRowids.length;
+  counts.syncRows = syncRowids.length;
+
+  // qmd 2.9 vector layout: vector_rows.id is the rowid in vectors_by_collection.
+  const orphanVectorRows = hasTable(db, 'vector_rows')
+    ? (db.prepare('SELECT id, hash FROM vector_rows').all() as Array<{ id: number; hash: string }>)
+        .filter((row) => !keepHashes.has(row.hash))
+        .map((row) => row.id)
+    : [];
+  counts.orphanVectors += orphanVectorRows.length;
+
+  const transientAll = (
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+      name: string;
+    }>
+  )
+    .map((row) => row.name)
+    .filter((name) => QMD_TRANSIENT_FTS_TABLE.test(name));
+  // Dropping an FTS5 rebuild table drops its shadow tables with it; list a shadow
+  // separately only when its parent is already gone.
+  const transientSet = new Set(transientAll);
+  const transientTables = transientAll.filter((name) => {
+    const shadow = /^(.*)_(config|content|data|docsize|idx)$/.exec(name);
+    return shadow === null || !transientSet.has(shadow[1]!);
+  });
+  counts.transientTables = transientTables.length;
+
   const hasCache = hasTable(db, 'llm_cache');
   counts.cacheRows = hasCache
     ? (db.prepare('SELECT count(*) AS n FROM llm_cache').get() as { n: number }).n
@@ -182,6 +243,24 @@ function planQmd(db: Database.Database, ctx: PlanContext): FilePlan {
       const delVector = target.prepare('DELETE FROM content_vectors WHERE hash = ? AND seq = ?');
       for (const row of orphanVectors) delVector.run(row.hash, row.seq);
       if (hasCache) target.exec('DELETE FROM llm_cache');
+      runDeletes(target, 'DELETE FROM document_metadata WHERE rowid = ?', metadataRowids);
+      runDeletes(
+        target,
+        'DELETE FROM document_metadata_values WHERE rowid = ?',
+        metadataValueRowids,
+      );
+      runDeletes(target, 'DELETE FROM file_sync_state WHERE rowid = ?', syncRowids);
+      if (hasTable(target, 'vectors_by_collection')) {
+        runDeletes(
+          target,
+          'DELETE FROM vectors_by_collection WHERE rowid = ?',
+          orphanVectorRows.map((id) => BigInt(id)),
+        );
+      }
+      runDeletes(target, 'DELETE FROM vector_rows WHERE id = ?', orphanVectorRows);
+      for (const name of transientTables) {
+        if (hasTable(target, name)) target.exec(`DROP TABLE "${name.replaceAll('"', '""')}"`);
+      }
       target.exec("INSERT INTO documents_fts(documents_fts) VALUES ('rebuild')");
       target.exec("INSERT INTO documents_fts(documents_fts) VALUES ('optimize')");
     },
@@ -304,26 +383,28 @@ export const INDEX_FILE_KINDS: readonly IndexFileKind[] = [
     kind: 'qmd',
     relativePath: 'cache/qmd/index.sqlite',
     schema: QMD_INDEX_SCHEMA,
-    vecTable: 'vectors_vec',
+    strict: QMD_INDEX_STRICT,
+    vecTables: ['vectors_vec', 'vectors_by_collection'],
     plan: planQmd,
   },
   {
     kind: 'native',
     relativePath: 'native-fts5.sqlite',
     schema: NATIVE_INDEX_SCHEMA,
-    vecTable: null,
+    vecTables: [],
     plan: planNative,
   },
   {
     kind: 'dense',
     relativePath: 'dense-vec.sqlite',
     schema: DENSE_INDEX_SCHEMA,
-    vecTable: 'dense_vec',
+    vecTables: ['dense_vec'],
     plan: planDense,
   },
 ];
 
 /** Load sqlite-vec for a kind that has a vec0 table present. */
 export function prepareVec(db: Database.Database, kind: IndexFileKind): void {
-  if (kind.vecTable !== null) loadVecIfNeeded(db, kind.vecTable);
+  // sqlite-vec is loaded at most once per connection.
+  for (const table of kind.vecTables) if (loadVecIfNeeded(db, table)) return;
 }

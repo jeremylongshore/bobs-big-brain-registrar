@@ -86,10 +86,10 @@ function fixture(source?: string) {
       nodes: {
         qmd: {
           name: '@tobilu/qmd',
-          version: '2.5.3',
-          dependencies: { '@modelcontextprotocol/sdk': 'sdk', zod: 'zod' },
+          version: '2.9.0',
+          dependencies: { '@modelcontextprotocol/server': 'sdk', zod: 'zod' },
         },
-        sdk: { name: '@modelcontextprotocol/sdk', version: '1.32.2' },
+        sdk: { name: '@modelcontextprotocol/server', version: '2.4.0' },
         zod: { name: 'zod', version: '4.6.7' },
       },
     },

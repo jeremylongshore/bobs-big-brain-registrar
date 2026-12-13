@@ -33,7 +33,7 @@ CLI="${BBB_REINDEX_CLI:-$REGISTRAR_ROOT/packages/qmd-adapter/dist/cli.js}"
 NODE_BIN="${BBB_NODE_BIN:-$(command -v node || true)}"
 BASE="${TEAMKB_BASE_PATH:-$HOME/.teamkb}"
 MAX_STALENESS="${BBB_REINDEX_MAX_STALENESS_SECONDS:-86400}"
-EXPECTED_QMD_VERSION="${BBB_QMD_EXPECTED_VERSION:-2.5.3}"
+EXPECTED_QMD_VERSION="${BBB_QMD_EXPECTED_VERSION:-2.9.0}"
 
 if [[ -z "$NODE_BIN" || ! -x "$NODE_BIN" ]]; then
   echo "bbb-reindex-heal: node is not executable: ${NODE_BIN:-<not found>}" >&2

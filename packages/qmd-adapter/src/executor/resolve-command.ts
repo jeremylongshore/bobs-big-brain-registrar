@@ -16,6 +16,7 @@ import {
   type QmdBinarySource,
   type ResolveQmdBinaryOptions,
 } from './resolve-binary.js';
+import { PINNED_QMD_VERSION } from '../qmd-pin.js';
 
 /** A declaration pins an out-of-band expected digest, not an arbitrary directory. */
 export interface OwnedQmdRuntime {
@@ -32,7 +33,7 @@ export interface OwnedQmdProvenance {
   readonly root: string;
   readonly manifestSha256: string;
   readonly qmdVersion: string;
-  readonly sdkVersion: string;
+  readonly mcpServerVersion: string;
   readonly zodVersion: string;
   readonly nodeAbi: string;
   readonly lockSha256: string;
@@ -203,13 +204,15 @@ function dependencyVersions(manifest: Record<string, unknown>) {
     return result;
   };
   const qmd = node(projection['root'], '@tobilu/qmd');
-  if (qmd['version'] !== '2.5.3') throw new OwnedQmdRuntimeError('qmd 2.5.3 is required');
+  if (qmd['version'] !== PINNED_QMD_VERSION)
+    throw new OwnedQmdRuntimeError(`qmd ${PINNED_QMD_VERSION} is required`);
   const deps = record(qmd['dependencies'], 'qmd dependency edges');
   return {
-    qmdVersion: '2.5.3',
-    sdkVersion: text(
-      node(deps['@modelcontextprotocol/sdk'], '@modelcontextprotocol/sdk')['version'],
-      'SDK version',
+    qmdVersion: PINNED_QMD_VERSION,
+    // qmd 2.9 serves MCP through @modelcontextprotocol/server (2.5 used /sdk).
+    mcpServerVersion: text(
+      node(deps['@modelcontextprotocol/server'], '@modelcontextprotocol/server')['version'],
+      'MCP server version',
     ),
     zodVersion: text(node(deps['zod'], 'zod')['version'], 'Zod version'),
   };

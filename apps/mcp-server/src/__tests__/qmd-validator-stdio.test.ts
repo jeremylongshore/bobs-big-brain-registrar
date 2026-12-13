@@ -84,17 +84,24 @@ describe('actual pinned qmd MCP validator contract', () => {
             encoding: 'utf8',
             timeout: 10000,
           }),
-        ).toContain('2.5.3');
-        expect(runtimeRows()).toContainEqual(
-          expect.objectContaining({ kind: 'runtime', entry: cliEntry, bun: false }),
-        );
+        ).toContain('2.9.0');
+        // qmd 2.9's launcher imports the CLI in place when Node is already the
+        // selected runtime, so the one recorded process is the launcher itself
+        // (2.5.3 spawned a second Node on dist/cli/qmd.js). No child, and the
+        // network-deny import covers the CLI directly.
+        expect(runtimeRows()).toEqual([
+          expect.objectContaining({ kind: 'runtime', entry: launcher, bun: false }),
+        ]);
         await client.connect(transport);
         pid = transport.pid;
         const tools = await client.listTools();
         expect(tools.tools.find((tool) => tool.name === 'query')).toMatchObject({
           inputSchema: {
             properties: {
-              searches: { type: 'array', minItems: 1, maxItems: 10 },
+              // qmd 2.9 takes either a plain `query` or typed `searches`, so the
+              // schema no longer says minItems; the handler refuses neither (below).
+              query: { type: 'string' },
+              searches: { type: 'array', maxItems: 10 },
               limit: { default: 10 },
               rerank: { default: true },
             },
@@ -108,14 +115,21 @@ describe('actual pinned qmd MCP validator contract', () => {
           arguments: { searches: Array.from({ length: 11 }, () => ({})) },
         });
         expect(invalid).toMatchObject({ isError: true });
+        const empty = await client.callTool({ name: 'query', arguments: { searches: [] } });
+        expect(empty).toMatchObject({ isError: true });
+        expect(JSON.stringify(empty)).toContain(
+          "provide either 'query' (plain text) or 'searches'",
+        );
         // Patched v4 rejects size before each missing type/query field is parsed.
         const diagnostic = JSON.stringify(invalid);
-        // SDK1.32 formats Zod issues as message/path rather than raw codes.
-        expect(diagnostic).toContain('Too big: expected array to have <=10 items at searches');
+        // @modelcontextprotocol/server 2.4 (qmd 2.9) formats Zod issues as
+        // "path: message" (SDK 1.32 wrote "message at path"); never raw codes.
+        expect(diagnostic).toContain('searches: Too big: expected array to have <=10 items');
         expect(diagnostic).not.toMatch(/searches(?:\.|\[)\d/);
         expect(diagnostic).not.toContain('invalid_type');
         expect(runtimeRows().filter((row) => row.kind === 'denied')).toEqual([]);
-        expect(runtimeRows().filter((row) => row.entry === cliEntry)).toHaveLength(2);
+        expect(runtimeRows().filter((row) => row.entry === launcher)).toHaveLength(1);
+        expect(runtimeRows().filter((row) => row.entry === cliEntry)).toHaveLength(1);
         expect(existsSync(env.INDEX_PATH)).toBe(true);
       } finally {
         const ownedPid = pid ?? transport.pid;

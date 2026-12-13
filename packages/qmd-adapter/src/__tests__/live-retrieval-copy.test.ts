@@ -346,7 +346,7 @@ fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({args, cwd:process.cwd(
   base:process.env.TEAMKB_BASE_PATH, home:process.env.HOME,
   index:process.env.INDEX_PATH, config:process.env.QMD_CONFIG_DIR,
   token:process.env.TEAMKB_API_TOKEN, pin:process.env.TEAMKB_QMD_BIN})+'\\n');
-if (args[0] === '--version') process.stdout.write('qmd 2.5.3\\n');
+if (args[0] === '--version') process.stdout.write('qmd 2.9.0\\n');
 if (args[0] === 'collection' && args[1] === 'add') {
   fs.mkdirSync(process.env.QMD_CONFIG_DIR,{recursive:true});
   fs.appendFileSync(path.join(process.env.QMD_CONFIG_DIR,'index.yml'),args[2]+'\\n');

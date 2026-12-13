@@ -124,7 +124,7 @@ try {
   console.log(
     JSON.stringify({
       passed: true,
-      profile: 'qmd-2.5.3',
+      profile: 'qmd-2.9.0',
       fullRuntimeInventoryVerifiedBeforeAndAfter: true,
       tenants: records,
       noModelOrServiceOperation: true,

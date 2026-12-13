@@ -36,7 +36,7 @@ function pinnedUpstreamParseCall(): string {
   const source = readFileSync(join(repo, 'node_modules/@tobilu/qmd/dist/cli/qmd.js'), 'utf8');
   // Keep this explicit-upgrade tripwire even when all copied option fields agree.
   expect(sha256(Buffer.from(source))).toBe(
-    '2fb0da8887e4cac6fca35a11895b3b9ce8f2ecd677ab7590c069bd564003939d',
+    '050a210e159534d590ec0a0390b2fe94b2c35ab9976d0e85838f3e63b244a986',
   );
   const start = source.indexOf(
     'const { values, positionals } = parseArgs({',
@@ -176,11 +176,11 @@ function assertGrammarCorresponds(source: string): void {
 const lock = () => ({
   importers: {
     'packages/qmd-runtime': {
-      dependencies: { '@tobilu/qmd': { specifier: '2.5.3', version: '2.5.3' } },
+      dependencies: { '@tobilu/qmd': { specifier: '2.9.0', version: '2.9.0' } },
     },
   },
   packages: {
-    '@tobilu/qmd@2.5.3': { resolution: { integrity: 'sha512-expected-qmd' } },
+    '@tobilu/qmd@2.9.0': { resolution: { integrity: 'sha512-expected-qmd' } },
     '@modelcontextprotocol/sdk@1.32.2': { resolution: { integrity: 'sha512-expected-sdk' } },
     'zod@4.6.7': { resolution: { integrity: 'sha512-expected-zod' } },
     'native-foreign@1.0.0': {
@@ -189,7 +189,7 @@ const lock = () => ({
     },
   },
   snapshots: {
-    '@tobilu/qmd@2.5.3': {
+    '@tobilu/qmd@2.9.0': {
       dependencies: { '@modelcontextprotocol/sdk': '1.32.2', zod: '4.6.7' },
       optionalDependencies: { 'native-foreign': '1.0.0' },
     },
@@ -205,7 +205,7 @@ function fixture() {
   const root = join(base, 'candidate');
   const modules = join(root, 'node_modules');
   for (const [name, version] of [
-    ['@tobilu/qmd', '2.5.3'],
+    ['@tobilu/qmd', '2.9.0'],
     ['@modelcontextprotocol/sdk', '1.32.2'],
     ['zod', '4.6.7'],
   ]) {
@@ -260,7 +260,7 @@ describe('owned qmd candidate graph and inventory', () => {
     const f = fixture();
     writeFileSync(
       join(f.qmd, 'package.json'),
-      JSON.stringify({ name: '@tobilu/qmd', version: '2.5.3', dependencies: { zod: '4.2.1' } }),
+      JSON.stringify({ name: '@tobilu/qmd', version: '2.9.0', dependencies: { zod: '4.2.1' } }),
     );
     expect(verifyGraph(f.root, f.projection, hostPlatform()).missingOptional).toHaveLength(1);
     const sdk = join(f.modules, '@modelcontextprotocol/sdk/package.json');
@@ -323,9 +323,9 @@ describe('owned qmd candidate graph and inventory', () => {
 describe('owned parser metadata correspondence', () => {
   const launcher = () => readFileSync(join(repo, 'packages/qmd-runtime/bin/owned-qmd.mjs'), 'utf8');
 
-  it('matches all 40 pinned upstream option entries and strict/positional configuration without importing qmd', () => {
+  it('matches all 55 pinned upstream option entries and strict/positional configuration without importing qmd', () => {
     const grammar = parserGrammar(pinnedUpstreamParseCall());
-    expect(Object.keys(grammar.options)).toHaveLength(40);
+    expect(Object.keys(grammar.options)).toHaveLength(55);
     assertGrammarCorresponds(launcher());
   });
 
@@ -350,7 +350,7 @@ describe('owned parser metadata correspondence', () => {
     const changed = source.replace(before, after);
     // Prove the counterexample is valid metadata, not an extraction/syntax failure.
     const grammar = parserGrammar(ownedParseCall(changed));
-    expect(Object.keys(grammar.options)).toHaveLength(name === 'missing entry' ? 39 : 40);
+    expect(Object.keys(grammar.options)).toHaveLength(name === 'missing entry' ? 54 : 55);
     expect(() => assertGrammarCorresponds(changed)).toThrow();
   });
   it.each([

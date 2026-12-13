@@ -34,7 +34,7 @@ describe('explicit live suite collection boundary', () => {
         mkdirSync(join(scratch, path), { recursive: true });
       // Merely available executable/index fixtures must not activate live work.
       const qmd = join(scratch, 'bin/qmd');
-      writeFileSync(qmd, '#!/bin/sh\nprintf "synthetic qmd 2.5.3\\n"\n', { mode: 0o700 });
+      writeFileSync(qmd, '#!/bin/sh\nprintf "synthetic qmd 2.9.0\\n"\n', { mode: 0o700 });
       const env: NodeJS.ProcessEnv = {
         ...process.env,
         TEAMKB_TEST_SENTINEL_LOG: log,
@@ -206,7 +206,7 @@ const path = require('node:path');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({args,base:process.env.TEAMKB_BASE_PATH,
   index:process.env.INDEX_PATH,config:process.env.QMD_CONFIG_DIR,cwd:process.cwd()})+'\\n');
-if (args[0] === '--version') process.stdout.write('qmd 2.5.3\\n');
+if (args[0] === '--version') process.stdout.write('qmd 2.9.0\\n');
 if (args[0] === 'collection' && args[1] === 'add') {
   fs.mkdirSync(process.env.QMD_CONFIG_DIR,{recursive:true});
   fs.appendFileSync(path.join(process.env.QMD_CONFIG_DIR,'index.yml'),args[2]+'\\n');

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Pin `@tobilu/qmd` 2.9.0 (was 2.5.3) in the root and `packages/qmd-runtime`, with the owned
+  launcher's copied option table (55 options), the launcher hash, the owned-runtime version check
+  and the strict recovery profile moved with it. One constant, `qmd-adapter/src/qmd-pin.ts`, now
+  holds the version those checks follow. qmd 2.9 serves MCP through `@modelcontextprotocol/server`
+  instead of `/sdk`, so the owned-runtime record names that package. The synthetic retrieval ratchet
+  measures every stratum unchanged on 2.9.0. Four overrides that only matched 2.5.3's dependency
+  tree are dropped (`pnpm audit` unchanged).
+
+### Security
+
+- The redaction scrub now cleans qmd 2.9.0's per-document tables (`document_metadata`,
+  `document_metadata_values`, `file_sync_state`, `vector_rows` with their vector rows) and drops the
+  leftover full-text rebuild/snapshot tables a crashed rebuild leaves behind, all of which can hold
+  redacted text. The schema guard now refuses a qmd index holding any table the scrub does not know,
+  and any processor output rows, instead of reporting it clean.
+
 ### Added
 
 - `scripts/bbb-brain-api-health.{sh,service,timer}`: a 15-minute check of the team brain API
