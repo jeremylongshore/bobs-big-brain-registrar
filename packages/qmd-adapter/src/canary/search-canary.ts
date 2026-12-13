@@ -66,6 +66,18 @@ export interface CanaryStalenessResult {
   passed: boolean;
 }
 
+/** Outcome of the dense-coverage gate. */
+export interface CanaryDenseResult {
+  /** Exportable docs with no current embedding (null = could not be counted). */
+  pending: number | null;
+  /** Exportable docs on disk (null = could not be counted). */
+  totalDocs: number | null;
+  /** The threshold the gate enforced. */
+  maxPending: number;
+  /** `pending === null || pending <= maxPending`. */
+  passed: boolean;
+}
+
 /** Aggregate canary outcome. */
 export interface SearchCanaryReport {
   /** True only when EVERY control passed (and the staleness gate, when enabled). */
@@ -80,6 +92,14 @@ export interface SearchCanaryReport {
    * "retrievability degraded" class as a 0-hit control.
    */
   staleness?: CanaryStalenessResult;
+  /**
+   * Set when a dense-coverage gate was requested (`maxDensePending`) and the
+   * adapter has a dense arm. A failed gate makes the canary unhealthy: the
+   * embedding arm missing new memories degrades retrieval as surely as a 0-hit
+   * control, and fails open so quietly that nothing else notices. After a heal
+   * it reports the re-measured value.
+   */
+  dense?: CanaryDenseResult;
   /** Set when `heal` was requested and a self-heal reindex was attempted. */
   healed?: {
     attempted: boolean;
@@ -145,6 +165,29 @@ export interface SearchCanaryOptions {
    * PASSES the gate (fail-open on fresh deploys; see IndexStateRepository).
    */
   stalenessProbe?: StalenessProbe;
+  /**
+   * Dense-coverage gate: fail the canary when more than this many exportable
+   * docs have no current embedding. Skipped (no `dense` block) when unset or
+   * when the adapter has no dense arm. Uncountable passes, like unmeasured
+   * staleness. Docs the embedder refuses stay pending, so use a threshold.
+   */
+  maxDensePending?: number;
+}
+
+/** Evaluate the dense-coverage gate; `undefined` when not requested or dense is off. */
+function runDenseGate(
+  adapter: QmdAdapter,
+  maxPending: number | undefined,
+): CanaryDenseResult | undefined {
+  if (maxPending === undefined || !adapter.denseEnabled) return undefined;
+  const report = adapter.densePending();
+  const pending = report?.pending ?? null;
+  return {
+    pending,
+    totalDocs: report?.totalDocs ?? null,
+    maxPending,
+    passed: pending === null || pending <= maxPending,
+  };
 }
 
 /** Evaluate the staleness gate; a throwing probe degrades to unmeasured (null). */
@@ -215,22 +258,32 @@ export async function runSearchCanary(
   }
 
   const firstPass = await runControls(adapter, controls);
-  const firstHealthy = firstPass.every((c) => c.passed);
+  const firstDense = runDenseGate(adapter, options.maxDensePending);
+  const firstHealthy = firstPass.every((c) => c.passed) && (firstDense?.passed ?? true);
 
   if (firstHealthy || !options.heal) {
-    return { healthy: firstHealthy && stalenessPassed, tenantId, controls: firstPass, staleness };
+    return {
+      healthy: firstHealthy && stalenessPassed,
+      tenantId,
+      controls: firstPass,
+      staleness,
+      ...(firstDense ? { dense: firstDense } : {}),
+    };
   }
 
-  // Unhealthy + heal requested: attempt an idempotent reindex, then re-check.
+  // Unhealthy + heal requested: attempt an idempotent reindex (which also
+  // syncs dense), then re-check.
   const reindexResult = await reindex(adapter);
   const secondPass = await runControls(adapter, controls);
-  const recheckHealthy = secondPass.every((c) => c.passed);
+  const secondDense = runDenseGate(adapter, options.maxDensePending);
+  const recheckHealthy = secondPass.every((c) => c.passed) && (secondDense?.passed ?? true);
 
   return {
     healthy: recheckHealthy && stalenessPassed,
     tenantId,
     controls: secondPass,
     staleness,
+    ...(secondDense ? { dense: secondDense } : {}),
     healed: { attempted: true, reindexOk: reindexResult.ok, recheckHealthy },
   };
 }
@@ -250,6 +303,12 @@ export function formatCanaryReport(report: SearchCanaryReport): string {
     const status = s.passed ? 'OK ' : 'FAIL';
     const value = s.stalenessSeconds === null ? 'unmeasured' : `${s.stalenessSeconds}s`;
     lines.push(`  [${status}] index staleness -> ${value} (max ${s.maxStalenessSeconds}s)`);
+  }
+  if (report.dense) {
+    const d = report.dense;
+    const status = d.passed ? 'OK ' : 'FAIL';
+    const value = d.pending === null ? 'uncounted' : `${d.pending} of ${d.totalDocs} docs`;
+    lines.push(`  [${status}] dense pending -> ${value} (max ${d.maxPending})`);
   }
   if (report.healed) {
     lines.push(

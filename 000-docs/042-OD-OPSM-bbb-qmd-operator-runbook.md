@@ -108,12 +108,24 @@ Useful overrides for a disposable fixture or a controlled drill:
 BBB_REGISTRAR_ROOT=/path/to/bobs-big-brain-registrar \
 BBB_REINDEX_TENANTS='intent-solutions local' \
 BBB_REINDEX_MAX_STALENESS_SECONDS=86400 \
+BBB_REINDEX_DENSE_TENANTS='intent-solutions' \
+BBB_REINDEX_MAX_DENSE_PENDING=50 \
 ~/bin/bbb-reindex-heal.sh
 ```
 
 Verification is outcome-based: each tenant must report all six known-positive
 controls healthy after the optional heal. A zero exit from the surrounding
 compile job does not bypass this check.
+
+**Dense coverage.** For each tenant named in `BBB_REINDEX_DENSE_TENANTS`
+(none by default) the canary also counts exported memories with no current
+embedding and fails above `BBB_REINDEX_MAX_DENSE_PENDING` (default 50); the heal
+then reindexes, which syncs dense, and re-counts. Name only tenants that keep a
+dense index: a tenant whose dense index was never built would fail the gate and
+start a full embedding run inside the heal. The gate exists because the dense
+arm fails open to keyword search, so a frozen dense index is otherwise silent
+(the live one took no new memories from 2026-10-23 to 2026-12-13). Documents the
+embedder refuses stay pending, which is why the threshold is not zero.
 
 ## Auto-update when Tobi releases
 

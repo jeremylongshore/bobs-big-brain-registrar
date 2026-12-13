@@ -33,6 +33,11 @@ CLI="${BBB_REINDEX_CLI:-$REGISTRAR_ROOT/packages/qmd-adapter/dist/cli.js}"
 NODE_BIN="${BBB_NODE_BIN:-$(command -v node || true)}"
 BASE="${TEAMKB_BASE_PATH:-$HOME/.teamkb}"
 MAX_STALENESS="${BBB_REINDEX_MAX_STALENESS_SECONDS:-86400}"
+# Dense-coverage gate: only for tenants that keep a dense (embedding) index,
+# listed here. Off by default: a tenant whose dense index was never built would
+# otherwise fail the gate and start a full embedding run inside the heal.
+read -r -a DENSE_TENANTS <<< "${BBB_REINDEX_DENSE_TENANTS:-}"
+MAX_DENSE_PENDING="${BBB_REINDEX_MAX_DENSE_PENDING:-50}"
 EXPECTED_QMD_VERSION="${BBB_QMD_EXPECTED_VERSION:-2.9.0}"
 
 if [[ -z "$NODE_BIN" || ! -x "$NODE_BIN" ]]; then
@@ -50,6 +55,10 @@ if [[ ! -d "$BASE/kb-export" ]]; then
 fi
 if [[ ! "$MAX_STALENESS" =~ ^[0-9]+$ ]]; then
   echo "bbb-reindex-heal: BBB_REINDEX_MAX_STALENESS_SECONDS must be a non-negative integer" >&2
+  exit 1
+fi
+if [[ ! "$MAX_DENSE_PENDING" =~ ^[0-9]+$ ]]; then
+  echo "bbb-reindex-heal: BBB_REINDEX_MAX_DENSE_PENDING must be a non-negative integer" >&2
   exit 1
 fi
 
@@ -85,9 +94,13 @@ fi
 
 for tenant in "${TENANTS[@]}"; do
   [[ -n "$tenant" ]] || { echo "bbb-reindex-heal: empty tenant id" >&2; exit 1; }
-  echo "bbb-reindex-heal: canary --heal tenant=$tenant base=$BASE max_staleness=${MAX_STALENESS}s"
+  dense_args=()
+  for dense_tenant in "${DENSE_TENANTS[@]}"; do
+    [[ "$dense_tenant" == "$tenant" ]] && dense_args=(--max-dense-pending "$MAX_DENSE_PENDING")
+  done
+  echo "bbb-reindex-heal: canary --heal tenant=$tenant base=$BASE max_staleness=${MAX_STALENESS}s${dense_args:+ max_dense_pending=$MAX_DENSE_PENDING}"
   TEAMKB_BASE_PATH="$BASE" TEAMKB_TENANT_ID="$tenant" \
-    "$NODE_BIN" "$CLI" canary --heal --max-staleness-seconds "$MAX_STALENESS"
+    "$NODE_BIN" "$CLI" canary --heal --max-staleness-seconds "$MAX_STALENESS" "${dense_args[@]}"
 done
 
 echo "bbb-reindex-heal: all tenants healthy (${TENANTS[*]})"

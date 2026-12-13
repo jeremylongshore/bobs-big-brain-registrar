@@ -295,4 +295,48 @@ describe('run', () => {
     expect(code).toBe(2);
     expect(errs.join('\n')).toContain('--max-staleness-seconds');
   });
+
+  // ─── canary --max-dense-pending (dense-coverage gate) ──────────────────────
+
+  it.each([['-1'], ['2.5'], ['lots'], [undefined]])(
+    'canary returns 2 (usage error) on --max-dense-pending %s',
+    async (value) => {
+      const { makeAdapter } = makeInjected();
+      const errs: string[] = [];
+      const argv = ['canary', '--max-dense-pending', ...(value === undefined ? [] : [value])];
+      const code = await run(argv, { env, makeAdapter, errLog: (m) => errs.push(m) });
+      expect(code).toBe(2);
+      expect(errs.join('\n')).toContain('--max-dense-pending');
+    },
+  );
+
+  it('canary skips the dense gate when the adapter has no dense arm', async () => {
+    const { mock, makeAdapter } = makeInjected();
+    for (const _ of DEFAULT_CANARY_CONTROLS) mock.queueSuccess(hitsJson(3));
+    const logs: string[] = [];
+    const code = await run(['canary', '--max-dense-pending', '0'], {
+      env,
+      makeAdapter,
+      log: (m) => logs.push(m),
+    });
+    expect(code).toBe(0);
+    expect(logs.join('\n')).not.toContain('dense pending');
+  });
+
+  it('canary fails (1) when more docs lack an embedding than --max-dense-pending allows', async () => {
+    const fake = {
+      boundTenantId: env['TEAMKB_TENANT_ID'],
+      denseEnabled: true,
+      densePending: () => ({ pending: 913, totalDocs: 19099 }),
+      search: { search: async () => ({ ok: true, value: [{ file: 'qmd://kb-curated/a.md' }] }) },
+    };
+    const logs: string[] = [];
+    const code = await run(['canary', '--max-dense-pending', '50'], {
+      env,
+      makeAdapter: () => fake as unknown as QmdAdapter,
+      log: (m) => logs.push(m),
+    });
+    expect(code).toBe(1);
+    expect(logs.join('\n')).toContain('[FAIL] dense pending -> 913 of 19099 docs (max 50)');
+  });
 });

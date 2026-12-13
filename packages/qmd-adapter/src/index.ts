@@ -176,6 +176,7 @@ export type {
   DenseDocEntry,
   DenseIndexReport,
   DenseIndexerOptions,
+  DensePendingReport,
 } from './dense/index.js';
 
 // Reindex — idempotent rebuild of the derived qmd-index from kb-export (e06.13)
