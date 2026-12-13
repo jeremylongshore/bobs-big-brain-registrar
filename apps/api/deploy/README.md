@@ -256,17 +256,18 @@ hold or the secret gate. No restart is needed.
 
 ## What search needs
 
-At start the API selects qmd once. A declared owned runtime
-(`TEAMKB_QMD_RUNTIME`, a root plus its manifest SHA-256) comes first and is
-verified file by file against its manifest; otherwise it looks for a `qmd`
-binary (`TEAMKB_QMD_BIN`, then `qmd` on `PATH`, then `$HOME/.bun/bin/qmd`), which
-is only version-checked.
+At start the API selects qmd once, in this order: `TEAMKB_QMD_BIN` if set; else
+a declared owned runtime (`TEAMKB_QMD_RUNTIME`, a root plus its manifest
+SHA-256), verified file by file against its manifest; else a `qmd` binary on
+`PATH`, then `$HOME/.bun/bin/qmd`. A binary found by path is only
+version-checked.
 
 - **The container image carries qmd** as an owned runtime at
   `/opt/bbb-qmd-runtime`, built from the lockfile-pinned version with the
   keyword-only profile (no local-model binaries). The start wrapper selects it;
-  set `TEAMKB_QMD_RUNTIME` yourself only to choose a different one. The start
-  log says `qmd wired — cited search enabled`.
+  set `TEAMKB_QMD_RUNTIME` yourself only to choose a different one, and leave
+  `TEAMKB_QMD_BIN` unset, because it takes precedence. The start log says
+  `qmd wired — cited search enabled`.
 - **qmd found:** search goes through qmd over the exported Markdown in
   `TEAMKB_EXPORT_DIR`, results carry `qmd://` citations, and the tenant's index
   lives under `<base>/qmd-index/<tenant>`.
