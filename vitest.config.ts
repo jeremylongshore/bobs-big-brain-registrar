@@ -2,7 +2,22 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from 'vitest/config';
 
-import { scaled } from './packages/test-fixtures/src/load-scale.js';
+import { availableParallelism, loadavg } from 'node:os';
+
+// Same formula as loadScale() in packages/test-fixtures/src/load-scale.ts, kept
+// inline because configuration may not import the test-fixtures package
+// (dependency-cruiser invariant 5). Change both together.
+function scaled(ms: number): number {
+  const forced = Number(process.env['TEST_TIME_SCALE']);
+  const factor =
+    Number.isFinite(forced) && forced >= 1
+      ? Math.min(10, Math.floor(forced))
+      : Math.min(
+          6,
+          Math.max(1, Math.ceil(loadavg()[0]! / Math.max(1, availableParallelism()) + 0.5)),
+        );
+  return ms * factor;
+}
 
 export default defineConfig({
   test: {

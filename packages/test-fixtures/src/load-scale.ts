@@ -13,6 +13,8 @@ import { availableParallelism, loadavg } from 'node:os';
  * (Plain rounding up left a machine at 95% load unscaled, and a test failed
  * there.) TEST_TIME_SCALE (1-10) overrides it.
  */
+// The root vitest.config.ts repeats this formula inline (configuration may not
+// import this package). Change both together.
 export function loadScale(env: NodeJS.ProcessEnv = process.env): number {
   const forced = Number(env['TEST_TIME_SCALE']);
   if (Number.isFinite(forced) && forced >= 1) return Math.min(10, Math.floor(forced));
