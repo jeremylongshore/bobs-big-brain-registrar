@@ -1,4 +1,5 @@
 import { connect } from 'node:net';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -53,7 +54,7 @@ describe.skipIf(!liveTestEnabled('DENSE'))('live bbb-embedder service (B4)', () 
 
   it(
     'ranks an obviously-relevant document above an obviously-irrelevant one end-to-end (embed → sqlite-vec KNN)',
-    { timeout: 60_000 },
+    { timeout: scaled(60_000) },
     async () => {
       const client = new EmbedClient({ url: EMBEDDER_URL, timeoutMs: 30_000 });
       const docs = [

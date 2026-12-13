@@ -53,6 +53,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 import { TABLE_DDL } from '@qmd-team-intent-kb/store';
+import { scaled } from '../../packages/test-fixtures/src/load-scale.js';
 
 /**
  * Translate SQLite-specific DDL to postgres-compatible DDL.
@@ -93,7 +94,7 @@ describe('postgres forward-compatibility', () => {
       password: container.getPassword(),
     });
     await client.connect();
-  }, 60_000); // generous timeout: image pull + container start can take ~30s on cold runners
+  }, scaled(60_000)); // generous timeout: image pull + container start can take ~30s on cold runners
 
   afterAll(async () => {
     if (client) await client.end();

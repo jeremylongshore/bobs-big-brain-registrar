@@ -9,6 +9,7 @@ import {
   getDefaultEnvironment,
 } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { describe, expect, it } from 'vitest';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 async function waitForReaped(pid: number): Promise<void> {
   await new Promise<void>((resolve, reject) => {
@@ -30,7 +31,7 @@ async function waitForReaped(pid: number): Promise<void> {
 describe('actual pinned qmd MCP validator contract', () => {
   it(
     'initializes, converts schemas and rejects oversized query arrays offline on the verified runtime',
-    { timeout: 30_000 },
+    { timeout: scaled(30_000) },
     async () => {
       const scratch = mkdtempSync(join(tmpdir(), 'qmd-validator-contract-'));
       const packageRoot = dirname(dirname(fileURLToPath(import.meta.resolve('@tobilu/qmd'))));

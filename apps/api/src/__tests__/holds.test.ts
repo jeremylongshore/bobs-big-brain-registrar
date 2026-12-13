@@ -14,6 +14,7 @@ import { computeContentHash } from '@qmd-team-intent-kb/common';
 import { buildApp } from '../app.js';
 import { buildTokenRegistry } from '../auth/token-registry.js';
 import { makeCandidate, makePolicy } from './fixtures.js';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 /**
  * The human-escalation hold over the API (Epic K bead K6): the promote path
@@ -50,7 +51,7 @@ const RULES = [
 
 // Every request scrypt-verifies the bearer token against each registered token,
 // so a test that makes several requests needs more than the 5s default.
-describe('human-escalation hold API', { timeout: 30_000 }, () => {
+describe('human-escalation hold API', { timeout: scaled(30_000) }, () => {
   let db: Database.Database;
   let app: FastifyInstance;
   let candidateRepo: CandidateRepository;

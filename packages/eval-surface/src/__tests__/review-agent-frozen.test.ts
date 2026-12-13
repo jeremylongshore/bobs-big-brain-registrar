@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { scoreFrozenReviewDataset, verifyFrozenReviewDataset } from '../review-agent-frozen.js';
 import type { FrozenReviewOptions } from '../review-agent-frozen.js';
 import { scoreReviewJudgments, type ReviewLabel } from '../review-agent-judgment.js';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 let scratch: string;
 const digest = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -350,21 +351,28 @@ describe('frozen review dataset verification and scoring', () => {
     ).toThrow(/^Invalid frozen review evaluation evidence$/);
   });
 
-  it('bounds aggregate case bytes as well as individual files', () => {
-    const f = fixture();
-    f.manifest.cases = [];
-    for (const path of readdirSync(join(f.root, 'cases'))) rmSync(join(f.root, 'cases', path));
-    for (let i = 0; i < 76; i++) {
-      const id = `large-${i}`;
-      const path = join(f.root, 'cases', `${id}.json`);
-      write(path, { ...body(id, 'reject'), input: { candidate: 'x'.repeat(900000), context: [] } });
-      f.manifest.cases.push({ id, sha256: digest(path) });
-    }
-    f.repin();
-    expect(() => verifyFrozenReviewDataset(f.options)).toThrow(
-      /^Invalid frozen review evaluation evidence$/,
-    );
-  }, 15000);
+  it(
+    'bounds aggregate case bytes as well as individual files',
+    () => {
+      const f = fixture();
+      f.manifest.cases = [];
+      for (const path of readdirSync(join(f.root, 'cases'))) rmSync(join(f.root, 'cases', path));
+      for (let i = 0; i < 76; i++) {
+        const id = `large-${i}`;
+        const path = join(f.root, 'cases', `${id}.json`);
+        write(path, {
+          ...body(id, 'reject'),
+          input: { candidate: 'x'.repeat(900000), context: [] },
+        });
+        f.manifest.cases.push({ id, sha256: digest(path) });
+      }
+      f.repin();
+      expect(() => verifyFrozenReviewDataset(f.options)).toThrow(
+        /^Invalid frozen review evaluation evidence$/,
+      );
+    },
+    scaled(15000),
+  );
 
   it('requires predictions for this exact manifest and retains missing/HOLD misses', () => {
     const f = fixture();
@@ -477,16 +485,22 @@ describe('approved append-only manifest continuity', () => {
 });
 
 describe('actual runner process', () => {
-  it('the normal workspace build emits a self-contained JavaScript CLI', () => {
-    const compiled = fileURLToPath(new URL('../../dist/review-agent-eval-cli.js', import.meta.url));
-    const result = spawnSync(process.execPath, [compiled, '--self-test'], {
-      encoding: 'utf8',
-      timeout: 20000,
-      env: { PATH: process.env['PATH'] ?? '' },
-    });
-    expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({ kind: 'synthetic', passed: true });
-  }, 30000);
+  it(
+    'the normal workspace build emits a self-contained JavaScript CLI',
+    () => {
+      const compiled = fileURLToPath(
+        new URL('../../dist/review-agent-eval-cli.js', import.meta.url),
+      );
+      const result = spawnSync(process.execPath, [compiled, '--self-test'], {
+        encoding: 'utf8',
+        timeout: 20000,
+        env: { PATH: process.env['PATH'] ?? '' },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({ kind: 'synthetic', passed: true });
+    },
+    scaled(30000),
+  );
   const cli = fileURLToPath(new URL('../review-agent-eval-cli.ts', import.meta.url));
   const run = (args: string[]) =>
     spawnSync(process.execPath, ['--import', 'tsx', cli, ...args], {
@@ -495,17 +509,21 @@ describe('actual runner process', () => {
       maxBuffer: 1024 * 1024,
       env: { PATH: process.env['PATH'] ?? '' },
     });
-  it('runs actual self-test children and observes all positive and planted-failure exit statuses', () => {
-    const result = run(['--self-test']);
-    expect(result.status, result.stderr).toBe(0);
-    const report = JSON.parse(result.stdout);
-    expect(report).toMatchObject({ kind: 'synthetic', passed: true });
-    expect(report.checks).toHaveLength(9);
-    expect(report.checks.every((row: { passed: boolean }) => row.passed)).toBe(true);
-    expect(new Set(report.checks.map((row: { actualExit: number }) => row.actualExit))).toEqual(
-      new Set([0, 1, 2]),
-    );
-  }, 60000);
+  it(
+    'runs actual self-test children and observes all positive and planted-failure exit statuses',
+    () => {
+      const result = run(['--self-test']);
+      expect(result.status, result.stderr).toBe(0);
+      const report = JSON.parse(result.stdout);
+      expect(report).toMatchObject({ kind: 'synthetic', passed: true });
+      expect(report.checks).toHaveLength(9);
+      expect(report.checks.every((row: { passed: boolean }) => row.passed)).toBe(true);
+      expect(new Set(report.checks.map((row: { actualExit: number }) => row.actualExit))).toEqual(
+        new Set([0, 1, 2]),
+      );
+    },
+    scaled(60000),
+  );
   it('reports actual invalid-evidence exit without private source text', () => {
     const f = fixture();
     writeFileSync(join(f.root, 'cases', 'novel.json'), 'PRIVATE-SOURCE-SENTINEL');
