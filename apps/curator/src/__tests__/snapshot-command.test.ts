@@ -30,6 +30,7 @@ import { makeMemory, makePolicy, TENANT } from './fixtures.js';
 import { exportSourceSnapshot } from '../merge/source-snapshot.js';
 import { SignedSourceSnapshot } from '../merge/source-snapshot-schema.js';
 import { acquireRecoveryWriteLock, inspectRecoveryStore } from '../recovery/filesystem-boundary.js';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 const cli = resolve('apps/curator/dist/merge/snapshot-main.js');
 const destination = 'destination';
@@ -51,7 +52,7 @@ function put(path: string, value: unknown) {
 function run(args: string[]) {
   const child = spawnSync(process.execPath, [cli, ...args], {
     encoding: 'utf8',
-    timeout: 5000,
+    timeout: scaled(5_000),
     maxBuffer: 128 * 1024,
   });
   expect(child.error).toBeUndefined();

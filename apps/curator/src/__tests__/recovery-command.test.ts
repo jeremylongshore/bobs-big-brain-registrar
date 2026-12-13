@@ -34,6 +34,7 @@ import type {
 } from '../recovery/recovery-execution.js';
 import { acquireRecoveryWriteLock, inspectRecoveryStore } from '../recovery/filesystem-boundary.js';
 import { readPrivateRecoveryFile } from '../recovery/private-files.js';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 let root: string;
 let databasePath: string;
@@ -55,7 +56,7 @@ interface CommandOutput {
 function command(args: string[]): { code: number | null; output: CommandOutput; text: string } {
   const child = spawnSync(process.execPath, [cliPath, ...args], {
     encoding: 'utf8',
-    timeout: 5000,
+    timeout: scaled(5_000),
     maxBuffer: 128 * 1024,
   });
   expect(child.error).toBeUndefined();
@@ -228,7 +229,7 @@ describe('actual recovery maintenance command', () => {
       catch { process.stdout.write('refused'); }`;
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', program, fifo], {
       encoding: 'utf8',
-      timeout: 5000,
+      timeout: scaled(5_000),
     });
     expect(child.error).toBeUndefined();
     expect(child.status).toBe(0);
@@ -663,7 +664,7 @@ describe('locked asynchronous recovery integration', () => {
       ],
       {
         encoding: 'utf8',
-        timeout: 5000,
+        timeout: scaled(5_000),
         maxBuffer: 128 * 1024,
       },
     );

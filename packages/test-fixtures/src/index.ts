@@ -24,3 +24,4 @@ export {
   fixtureQmdAvailable,
   withFixtureQmdIndex,
 } from './qmd.js';
+export { loadScale, scaled } from './load-scale.js';

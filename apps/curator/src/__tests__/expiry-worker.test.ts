@@ -18,6 +18,7 @@ import { inspectRecoveryStore } from '../recovery/filesystem-boundary.js';
 import { placeHold, expireHolds, recommendOnHold } from '../hold/hold.js';
 import { runHoldExpiryWorker } from '../hold/expiry-worker.js';
 import { makeCandidate, TENANT } from './fixtures.js';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 let root: string;
 let db: ReturnType<typeof createDatabase>;
@@ -263,7 +264,7 @@ describe('independent hold expiry worker on disposable stores', () => {
     const child = spawnSync(
       process.execPath,
       [resolve('apps/curator/dist/hold/expiry-main.js'), '--config', configPath],
-      { encoding: 'utf8', timeout: 5000 },
+      { encoding: 'utf8', timeout: scaled(5_000) },
     );
     expect(child.status).toBe(0);
     expect(JSON.parse(child.stdout)).toMatchObject({

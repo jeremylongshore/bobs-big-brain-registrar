@@ -2,11 +2,18 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from 'vitest/config';
 
+import { scaled } from './packages/test-fixtures/src/load-scale.js';
+
 export default defineConfig({
   test: {
     // File workers also launch bounded Node/qmd children. Limit file concurrency
     // to reduce competition; this does not reserve CPU capacity.
     maxWorkers: '50%',
+    // Vitest's defaults (5 s per test, 10 s per hook), scaled by the machine's
+    // current load so a busy shared box does not fail correct tests. Idle
+    // machines and CI keep the defaults (packages/test-fixtures/src/load-scale.ts).
+    testTimeout: scaled(5_000),
+    hookTimeout: scaled(10_000),
     globalSetup: [
       fileURLToPath(new URL('./tests/support/fixture-global-setup.ts', import.meta.url)),
     ],
