@@ -35,6 +35,10 @@ Environment=NODE_ENV=production
 Environment=HOME=/var/lib/brain
 Environment=TEAMKB_BASE_PATH=/var/lib/brain
 Environment=TEAMKB_BRAINIGNORE=/var/lib/brain/brainignore
+# Re-index when the search index is behind, so captures promoted by the
+# scheduled govern pass or brain-admin become searchable. Nothing else
+# re-indexes on this layout. Set 0 in the EnvironmentFile to turn it off.
+Environment=TEAMKB_INDEX_REFRESH_INTERVAL_SECONDS=60
 
 # Operator configuration. TEAMKB_TENANT_ID must be set in this file: the start
 # wrapper below exits 78 without it, and the unit then stays down.

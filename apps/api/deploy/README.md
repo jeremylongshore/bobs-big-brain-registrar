@@ -237,7 +237,8 @@ sudo -u brain-api env TEAMKB_BASE_PATH=/var/lib/brain TEAMKB_TENANT_ID=your-team
 It prints the pass as JSON and exits 0 on success, 1 on failure, 2 when
 `TEAMKB_TENANT_ID` is missing or team mode is configured. Run it from cron or a
 systemd timer, for example every 15 minutes. A pass with nothing waiting writes
-nothing.
+nothing. What it promotes becomes searchable at the API's next stale-index check
+(within a minute with the shipped defaults; see "Keeping the index current").
 
 **2. A person reviews member captures.** The recommended policy flags a member's
 capture (`rec-source-trust`), so no API or agent approval can promote it. A
@@ -279,8 +280,8 @@ version-checked.
 - **Keeping the index current.** A promotion through the API re-indexes right
   away. Promotions made elsewhere (`brain-admin`, a scheduled govern pass) are
   picked up by the API's stale-index check:
-  `TEAMKB_INDEX_REFRESH_INTERVAL_SECONDS` (the image sets 60; unset or `0` turns
-  it off; 10 to 86400 otherwise). It re-indexes only when the tenant's index is
+  `TEAMKB_INDEX_REFRESH_INTERVAL_SECONDS` (the image and `brain-api.service` set
+  60; unset or `0` turns it off; 10 to 86400 otherwise). It re-indexes only when the tenant's index is
   behind, and also builds the first index of a new or restored server. Leave it
   off on a host that already re-indexes on its own schedule, so two jobs never
   write one index.
