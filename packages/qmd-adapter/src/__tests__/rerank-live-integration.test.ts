@@ -1,4 +1,5 @@
 import { connect } from 'node:net';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -52,7 +53,7 @@ describe.skipIf(!liveTestEnabled('RERANK'))('live bbb-reranker service (B1)', ()
   // queues behind a multi-minute batch. Contention is expected, not failure.
   it(
     'scores an obviously-relevant document above an obviously-irrelevant one',
-    { timeout: 300_000 },
+    { timeout: scaled(300_000) },
     async () => {
       const client = new RerankClient({ url: RERANKER_URL, timeoutMs: 240_000 });
       const documents = [

@@ -17,6 +17,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -202,23 +203,27 @@ describe('disposable copied retrieval boundary', () => {
     expect(io.copyRoots.every((owned) => !existsSync(owned))).toBe(true);
   });
 
-  it('retains owned scratch after a worker failure rather than deleting under a possible writer', async () => {
-    const binary = join(root, 'qmd-refused');
-    writeFileSync(binary, `#!${process.execPath}\nprocess.exit(23);\n`, { mode: 0o700 });
-    await expect(
-      runCopiedRetrieval({
-        sourceBase: source,
-        tenantId: 'copy-tenant',
-        qmdBinary: binary,
-        timeoutMs: 10_000,
-      }),
-    ).rejects.toThrow('scratch retained');
-    expect(io.copyRoots).toHaveLength(1);
-    expect(existsSync(io.copyRoots[0]!)).toBe(true);
-    expect(readFileSync(file, 'utf8')).toBe(CONTENT);
-    // This fixture executable cannot spawn descendants; the worker was awaited.
-    // afterEach owns only the roots captured from this fixture's mkdtemp calls.
-  }, 20_000);
+  it(
+    'retains owned scratch after a worker failure rather than deleting under a possible writer',
+    async () => {
+      const binary = join(root, 'qmd-refused');
+      writeFileSync(binary, `#!${process.execPath}\nprocess.exit(23);\n`, { mode: 0o700 });
+      await expect(
+        runCopiedRetrieval({
+          sourceBase: source,
+          tenantId: 'copy-tenant',
+          qmdBinary: binary,
+          timeoutMs: 10_000,
+        }),
+      ).rejects.toThrow('scratch retained');
+      expect(io.copyRoots).toHaveLength(1);
+      expect(existsSync(io.copyRoots[0]!)).toBe(true);
+      expect(readFileSync(file, 'utf8')).toBe(CONTENT);
+      // This fixture executable cannot spawn descendants; the worker was awaited.
+      // afterEach owns only the roots captured from this fixture's mkdtemp calls.
+    },
+    scaled(20_000),
+  );
 
   it.each([
     'not-json',
@@ -247,41 +252,45 @@ describe('disposable copied retrieval boundary', () => {
     20_000,
   );
 
-  it('retains an envelope-valid report when parent semantic validation fails', async () => {
-    const replacement = join(root, 'semantic-invalid-report.cjs');
-    const response = { report: { queryCount: 1 }, stratified: {}, groupsClosed: true };
-    writeFileSync(
-      replacement,
-      `process.stdin.resume(); process.stdout.write(${JSON.stringify(JSON.stringify(response))});`,
-    );
-    io.replacementWorker = replacement;
-    const semanticError = new Error('Fixture semantic report refusal');
-    const validateResult = vi.fn((result: CopiedRetrievalResult) => {
-      expect(result.copiedFiles).toBe(1);
-      expect(result.copiedBytes).toBe(Buffer.byteLength(CONTENT));
+  it(
+    'retains an envelope-valid report when parent semantic validation fails',
+    async () => {
+      const replacement = join(root, 'semantic-invalid-report.cjs');
+      const response = { report: { queryCount: 1 }, stratified: {}, groupsClosed: true };
+      writeFileSync(
+        replacement,
+        `process.stdin.resume(); process.stdout.write(${JSON.stringify(JSON.stringify(response))});`,
+      );
+      io.replacementWorker = replacement;
+      const semanticError = new Error('Fixture semantic report refusal');
+      const validateResult = vi.fn((result: CopiedRetrievalResult) => {
+        expect(result.copiedFiles).toBe(1);
+        expect(result.copiedBytes).toBe(Buffer.byteLength(CONTENT));
+        expect(io.copyRoots).toHaveLength(1);
+        expect(existsSync(io.copyRoots[0]!)).toBe(true);
+        expect(result.report.queryCount).toBe(1);
+        expect(result.stratified).toEqual({});
+        throw semanticError;
+      });
+      const failure: unknown = await runCopiedRetrieval({
+        sourceBase: source,
+        tenantId: 'copy-tenant',
+        qmdBinary: process.execPath,
+        timeoutMs: 10_000,
+        validateResult,
+      }).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toBe(
+        `Copied retrieval worker failed; scratch retained at ${io.copyRoots[0]}`,
+      );
+      expect(validateResult).toHaveBeenCalledTimes(1);
+      expect(validateResult.mock.results[0]).toMatchObject({ type: 'throw', value: semanticError });
       expect(io.copyRoots).toHaveLength(1);
       expect(existsSync(io.copyRoots[0]!)).toBe(true);
-      expect(result.report.queryCount).toBe(1);
-      expect(result.stratified).toEqual({});
-      throw semanticError;
-    });
-    const failure: unknown = await runCopiedRetrieval({
-      sourceBase: source,
-      tenantId: 'copy-tenant',
-      qmdBinary: process.execPath,
-      timeoutMs: 10_000,
-      validateResult,
-    }).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toBe(
-      `Copied retrieval worker failed; scratch retained at ${io.copyRoots[0]}`,
-    );
-    expect(validateResult).toHaveBeenCalledTimes(1);
-    expect(validateResult.mock.results[0]).toMatchObject({ type: 'throw', value: semanticError });
-    expect(io.copyRoots).toHaveLength(1);
-    expect(existsSync(io.copyRoots[0]!)).toBe(true);
-    expect(readFileSync(file, 'utf8')).toBe(CONTENT);
-  }, 20_000);
+      expect(readFileSync(file, 'utf8')).toBe(CONTENT);
+    },
+    scaled(20_000),
+  );
 
   it('refuses missing self proc witnesses before making a copy', async () => {
     io.hideSelfWitness = true;
@@ -324,21 +333,23 @@ describe('disposable copied retrieval boundary', () => {
     // Pure stream/clock control: no OS process was created by the mocked spawn.
   });
 
-  it('runs the actual worker with a fake qmd using only copied registry/base paths', async () => {
-    const log = join(root, 'qmd-calls.jsonl');
-    const binary = join(root, 'qmd');
-    mkdirSync(join(source, 'qmd-index', 'copy-tenant', 'config', 'qmd'), { recursive: true });
-    const sourceRegistry = join(source, 'qmd-index', 'copy-tenant', 'config', 'qmd', 'index.yml');
-    writeFileSync(sourceRegistry, `collections:\n  hostile:\n    path: ${source}\n`);
-    writeFileSync(join(source, 'teamkb.db'), 'database sentinel');
-    const before = lstatSync(file);
-    vi.stubEnv('TEAMKB_QMD_BIN', '/hostile/ambient/qmd');
-    vi.stubEnv('TEAMKB_BASE_PATH', source);
-    vi.stubEnv('QMD_CONFIG_DIR', dirnameForPoison());
-    vi.stubEnv('TEAMKB_API_TOKEN', 'synthetic-must-not-inherit');
-    writeFileSync(
-      binary,
-      `#!${process.execPath}
+  it(
+    'runs the actual worker with a fake qmd using only copied registry/base paths',
+    async () => {
+      const log = join(root, 'qmd-calls.jsonl');
+      const binary = join(root, 'qmd');
+      mkdirSync(join(source, 'qmd-index', 'copy-tenant', 'config', 'qmd'), { recursive: true });
+      const sourceRegistry = join(source, 'qmd-index', 'copy-tenant', 'config', 'qmd', 'index.yml');
+      writeFileSync(sourceRegistry, `collections:\n  hostile:\n    path: ${source}\n`);
+      writeFileSync(join(source, 'teamkb.db'), 'database sentinel');
+      const before = lstatSync(file);
+      vi.stubEnv('TEAMKB_QMD_BIN', '/hostile/ambient/qmd');
+      vi.stubEnv('TEAMKB_BASE_PATH', source);
+      vi.stubEnv('QMD_CONFIG_DIR', dirnameForPoison());
+      vi.stubEnv('TEAMKB_API_TOKEN', 'synthetic-must-not-inherit');
+      writeFileSync(
+        binary,
+        `#!${process.execPath}
 const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2);
@@ -353,71 +364,73 @@ if (args[0] === 'collection' && args[1] === 'add') {
 }
 if (args[0] === 'search') process.stdout.write(JSON.stringify([{file:'qmd://kb-curated/${DOC}.md',score:1,snippet:'synthetic'}]));
 `,
-      { mode: 0o700 },
-    );
-    const validateResult = vi.fn((result: CopiedRetrievalResult) => {
-      expect(result.report.queryCount).toBeGreaterThan(0);
-      expect(result.copiedFiles).toBe(1);
-      expect(io.copyRoots).toHaveLength(1);
-      expect(existsSync(io.copyRoots[0]!)).toBe(true);
-    });
-    const result = await runCopiedRetrieval({
-      sourceBase: source,
-      tenantId: 'copy-tenant',
-      qmdBinary: binary,
-      validateResult,
-    });
-    expect(validateResult).toHaveBeenCalledTimes(1);
-    expect(result.report.queryCount).toBeGreaterThan(0);
-    expect(result.stratified.overall.queryCount).toBe(result.report.queryCount);
-    expect(
-      result.report.perQuery.some((query) =>
-        query.retrieved.includes(`qmd://kb-curated/${DOC}.md`),
-      ),
-    ).toBe(true);
-    expect(result.copiedFiles).toBe(1);
-    const calls = readFileSync(log, 'utf8')
-      .trim()
-      .split('\n')
-      .map(
-        (line) =>
-          JSON.parse(line) as {
-            args: string[];
-            cwd: string;
-            base: string;
-            home: string;
-            index: string;
-            config: string;
-            token?: string;
-            pin?: string;
-          },
+        { mode: 0o700 },
       );
-    expect(calls[0]!.args[0]).toBe('--version');
-    for (const call of calls) {
-      expect(call.cwd).not.toBe(source);
-      expect(call.base).toBe(join(call.cwd, 'brain'));
-      expect(call.home).toBe(join(call.cwd, 'home'));
-      expect(call.index.startsWith(call.base + '/')).toBe(true);
-      expect(call.config.startsWith(call.base + '/')).toBe(true);
-      expect(call.token).toBeUndefined();
-      expect(call.pin).toBeUndefined();
-      expect(call.args).toContain('--index');
-      if (call.args.includes('--'))
-        expect(call.args.indexOf('--index')).toBeLessThan(call.args.indexOf('--'));
-      if (call.args[0] === 'collection' && call.args[1] === 'add')
-        expect(call.args[2]!.startsWith(call.base + '/kb-export/')).toBe(true);
-    }
-    expect(
-      calls.filter((call) => call.args[0] === 'collection' && call.args[1] === 'add'),
-    ).toHaveLength(5);
-    expect(io.copyRoots).toHaveLength(1);
-    expect(existsSync(io.copyRoots[0]!)).toBe(false);
-    expect(lstatSync(file).ino).toBe(before.ino);
-    expect(lstatSync(file).mtimeMs).toBe(before.mtimeMs);
-    expect(readFileSync(file, 'utf8')).toBe(CONTENT);
-    expect(readFileSync(sourceRegistry, 'utf8')).toContain(`path: ${source}`);
-    expect(readFileSync(join(source, 'teamkb.db'), 'utf8')).toBe('database sentinel');
-  }, 140_000);
+      const validateResult = vi.fn((result: CopiedRetrievalResult) => {
+        expect(result.report.queryCount).toBeGreaterThan(0);
+        expect(result.copiedFiles).toBe(1);
+        expect(io.copyRoots).toHaveLength(1);
+        expect(existsSync(io.copyRoots[0]!)).toBe(true);
+      });
+      const result = await runCopiedRetrieval({
+        sourceBase: source,
+        tenantId: 'copy-tenant',
+        qmdBinary: binary,
+        validateResult,
+      });
+      expect(validateResult).toHaveBeenCalledTimes(1);
+      expect(result.report.queryCount).toBeGreaterThan(0);
+      expect(result.stratified.overall.queryCount).toBe(result.report.queryCount);
+      expect(
+        result.report.perQuery.some((query) =>
+          query.retrieved.includes(`qmd://kb-curated/${DOC}.md`),
+        ),
+      ).toBe(true);
+      expect(result.copiedFiles).toBe(1);
+      const calls = readFileSync(log, 'utf8')
+        .trim()
+        .split('\n')
+        .map(
+          (line) =>
+            JSON.parse(line) as {
+              args: string[];
+              cwd: string;
+              base: string;
+              home: string;
+              index: string;
+              config: string;
+              token?: string;
+              pin?: string;
+            },
+        );
+      expect(calls[0]!.args[0]).toBe('--version');
+      for (const call of calls) {
+        expect(call.cwd).not.toBe(source);
+        expect(call.base).toBe(join(call.cwd, 'brain'));
+        expect(call.home).toBe(join(call.cwd, 'home'));
+        expect(call.index.startsWith(call.base + '/')).toBe(true);
+        expect(call.config.startsWith(call.base + '/')).toBe(true);
+        expect(call.token).toBeUndefined();
+        expect(call.pin).toBeUndefined();
+        expect(call.args).toContain('--index');
+        if (call.args.includes('--'))
+          expect(call.args.indexOf('--index')).toBeLessThan(call.args.indexOf('--'));
+        if (call.args[0] === 'collection' && call.args[1] === 'add')
+          expect(call.args[2]!.startsWith(call.base + '/kb-export/')).toBe(true);
+      }
+      expect(
+        calls.filter((call) => call.args[0] === 'collection' && call.args[1] === 'add'),
+      ).toHaveLength(5);
+      expect(io.copyRoots).toHaveLength(1);
+      expect(existsSync(io.copyRoots[0]!)).toBe(false);
+      expect(lstatSync(file).ino).toBe(before.ino);
+      expect(lstatSync(file).mtimeMs).toBe(before.mtimeMs);
+      expect(readFileSync(file, 'utf8')).toBe(CONTENT);
+      expect(readFileSync(sourceRegistry, 'utf8')).toContain(`path: ${source}`);
+      expect(readFileSync(join(source, 'teamkb.db'), 'utf8')).toBe('database sentinel');
+    },
+    scaled(140_000),
+  );
 
   function dirnameForPoison(): string {
     const poison = join(root, '.qmd');

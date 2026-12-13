@@ -29,6 +29,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 import { computeContentHash } from '@qmd-team-intent-kb/common';
 import type { PipelineResult } from '@qmd-team-intent-kb/policy-engine';
@@ -299,84 +300,88 @@ describe('index scrub runner — process contract (fake CLI)', () => {
 describe.skipIf(!existsSync(resolveIndexScrubCli({})))(
   'curator-cli redact → real qmd-index scrub-index (two tenants)',
   () => {
-    it('scrubs the redacted memory out of every tenant index and byte-scans them', async () => {
-      const memoryId = seedLeakedMemory();
-      const survivorId = '0b000000-0000-5000-8000-00000000000b';
-      // The export is NOT reconciled yet — the state at redaction time.
-      writeExport(`${memoryId}.md`, LEAKED);
-      writeExport(`${survivorId}.md`, SURVIVOR);
-      for (const tenant of ['intent-solutions', 'local']) {
-        buildNativeIndex(tenant, [
-          { id: `qmd://kb-curated/${memoryId}.md`, content: LEAKED },
-          { id: `qmd://kb-curated/${survivorId}.md`, content: SURVIVOR },
-        ]);
-      }
-      expect(indexFilesHolding(SECRET).length).toBeGreaterThan(0);
+    it(
+      'scrubs the redacted memory out of every tenant index and byte-scans them',
+      async () => {
+        const memoryId = seedLeakedMemory();
+        const survivorId = '0b000000-0000-5000-8000-00000000000b';
+        // The export is NOT reconciled yet — the state at redaction time.
+        writeExport(`${memoryId}.md`, LEAKED);
+        writeExport(`${survivorId}.md`, SURVIVOR);
+        for (const tenant of ['intent-solutions', 'local']) {
+          buildNativeIndex(tenant, [
+            { id: `qmd://kb-curated/${memoryId}.md`, content: LEAKED },
+            { id: `qmd://kb-curated/${survivorId}.md`, content: SURVIVOR },
+          ]);
+        }
+        expect(indexFilesHolding(SECRET).length).toBeGreaterThan(0);
 
-      const rc = await dispatch(
-        [
-          'redact',
-          '--db',
-          dbPath,
-          '--tenant',
-          TENANT,
-          '--memory-id',
-          memoryId,
-          '--actor',
-          'jeremy',
-          '--reason',
-          'credential in prose',
-          '--replacement-text',
-          REPLACEMENT,
-          '--json',
-        ],
-        deps,
-      );
-      const body = lastJson();
-      expect(rc).toBe(0);
-      const indexScrub = body['index_scrub'] as Record<string, unknown>;
-      expect(indexScrub).toMatchObject({ ran: true, complete: true, exit_code: 0 });
-      const report = indexScrub['report'] as {
-        tenants: Array<{
-          tenant: string;
-          files: Array<{ status: string; removed: Record<string, number> }>;
-        }>;
-        fragment_scan: Record<string, unknown>;
-      };
-      expect(report.tenants.map((t) => t.tenant)).toEqual(['intent-solutions', 'local']);
-      for (const tenant of report.tenants) {
-        expect(tenant.files[0]!.status).toBe('scrubbed');
-        expect(tenant.files[0]!.removed['targeted_documents']).toBe(1);
-      }
-      expect(report.fragment_scan).toMatchObject({
-        residual_fragments: 0,
-        unexplained_residual_fragments: 0,
-      });
-      expect(indexFilesHolding(SECRET)).toEqual([]);
-      expect(indexFilesHolding('heliotrope').length).toBeGreaterThan(0);
+        const rc = await dispatch(
+          [
+            'redact',
+            '--db',
+            dbPath,
+            '--tenant',
+            TENANT,
+            '--memory-id',
+            memoryId,
+            '--actor',
+            'jeremy',
+            '--reason',
+            'credential in prose',
+            '--replacement-text',
+            REPLACEMENT,
+            '--json',
+          ],
+          deps,
+        );
+        const body = lastJson();
+        expect(rc).toBe(0);
+        const indexScrub = body['index_scrub'] as Record<string, unknown>;
+        expect(indexScrub).toMatchObject({ ran: true, complete: true, exit_code: 0 });
+        const report = indexScrub['report'] as {
+          tenants: Array<{
+            tenant: string;
+            files: Array<{ status: string; removed: Record<string, number> }>;
+          }>;
+          fragment_scan: Record<string, unknown>;
+        };
+        expect(report.tenants.map((t) => t.tenant)).toEqual(['intent-solutions', 'local']);
+        for (const tenant of report.tenants) {
+          expect(tenant.files[0]!.status).toBe('scrubbed');
+          expect(tenant.files[0]!.removed['targeted_documents']).toBe(1);
+        }
+        expect(report.fragment_scan).toMatchObject({
+          residual_fragments: 0,
+          unexplained_residual_fragments: 0,
+        });
+        expect(indexFilesHolding(SECRET)).toEqual([]);
+        expect(indexFilesHolding('heliotrope').length).toBeGreaterThan(0);
 
-      // The text report scopes its verdict to this memory and points at the confirming run.
-      const textRc = await dispatch(
-        [
-          'redact',
-          '--db',
-          dbPath,
-          '--tenant',
-          TENANT,
-          '--memory-id',
-          memoryId,
-          '--actor',
-          'jeremy',
-          '--reason',
-          'credential in prose',
-          '--replacement-text',
-          REPLACEMENT,
-        ],
-        deps,
-      );
-      expect(textRc).toBe(0);
-      expect(text(stdoutSpy)).toMatch(/Index scrub: complete for this memory/);
-      expect(text(stdoutSpy)).toMatch(/Confirm after export --reconcile/);
-    }, 60_000);
+        // The text report scopes its verdict to this memory and points at the confirming run.
+        const textRc = await dispatch(
+          [
+            'redact',
+            '--db',
+            dbPath,
+            '--tenant',
+            TENANT,
+            '--memory-id',
+            memoryId,
+            '--actor',
+            'jeremy',
+            '--reason',
+            'credential in prose',
+            '--replacement-text',
+            REPLACEMENT,
+          ],
+          deps,
+        );
+        expect(textRc).toBe(0);
+        expect(text(stdoutSpy)).toMatch(/Index scrub: complete for this memory/);
+        expect(text(stdoutSpy)).toMatch(/Confirm after export --reconcile/);
+      },
+      scaled(60_000),
+    );
   },
 );

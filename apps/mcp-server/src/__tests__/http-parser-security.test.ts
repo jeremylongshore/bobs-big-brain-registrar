@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -39,22 +40,26 @@ describe('actual SDK-resolved HTTP parser dependency (not a stdio transport cap)
     },
     15_000,
   );
-  it('survives excessive content encodings through testcontainers’ actual undici instance', () => {
-    const output = execFileSync(
-      process.execPath,
-      [join(dirname(fixture), 'undici-content-encoding-contract.mjs')],
-      {
-        cwd: scratch,
-        env: process.env,
-        encoding: 'utf8',
-        timeout: 10_000,
-      },
-    );
-    expect(JSON.parse(output)).toMatchObject({
-      excessiveEncodingsRefused: true,
-      completeEncodedBodyRefused: true,
-      encodingLimitCauseVerified: true,
-      subsequentRequestAlive: true,
-    });
-  }, 15_000);
+  it(
+    'survives excessive content encodings through testcontainers’ actual undici instance',
+    () => {
+      const output = execFileSync(
+        process.execPath,
+        [join(dirname(fixture), 'undici-content-encoding-contract.mjs')],
+        {
+          cwd: scratch,
+          env: process.env,
+          encoding: 'utf8',
+          timeout: 10_000,
+        },
+      );
+      expect(JSON.parse(output)).toMatchObject({
+        excessiveEncodingsRefused: true,
+        completeEncodedBodyRefused: true,
+        encodingLimitCauseVerified: true,
+        subsequentRequestAlive: true,
+      });
+    },
+    scaled(15_000),
+  );
 });

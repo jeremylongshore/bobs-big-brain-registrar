@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
 import {
   RealQmdExecutor,
@@ -173,55 +174,71 @@ describe.skipIf(!POSIX)('RealQmdExecutor process-group ownership', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('a timeout terminates the launcher AND its grandchild before resolving', async () => {
-    // Launcher-shaped fake: backgrounds the real worker and waits on it.
-    const fake = script('slow-qmd', `sleep 300 &\necho $! > "${pidFile}"\nwait`);
-    const exec = new RealQmdExecutor({ binary: fake, maintenanceTimeout: 400, killGraceMs: 2_000 });
+  it(
+    'a timeout terminates the launcher AND its grandchild before resolving',
+    async () => {
+      // Launcher-shaped fake: backgrounds the real worker and waits on it.
+      const fake = script('slow-qmd', `sleep 300 &\necho $! > "${pidFile}"\nwait`);
+      const exec = new RealQmdExecutor({
+        binary: fake,
+        maintenanceTimeout: 400,
+        killGraceMs: 2_000,
+      });
 
-    const started = Date.now();
-    const r = await exec.execute(['update']);
-    const grandchild = Number(readFileSync(pidFile, 'utf8').trim());
+      const started = Date.now();
+      const r = await exec.execute(['update']);
+      const grandchild = Number(readFileSync(pidFile, 'utf8').trim());
 
-    expect(r.exitCode).toBe(QMD_TIMEOUT_EXIT_CODE);
-    expect(r.failure).toMatchObject({ kind: 'timeout', timeoutMs: 400, groupTerminated: true });
-    expect(Date.now() - started).toBeGreaterThanOrEqual(400);
-    // The orphan that kept writing the index in the 2026-10-08 incident.
-    expect(await waitGone(grandchild)).toBe(true);
-    expect(liveGroupCount()).toBe(0);
-  }, 15_000);
+      expect(r.exitCode).toBe(QMD_TIMEOUT_EXIT_CODE);
+      expect(r.failure).toMatchObject({ kind: 'timeout', timeoutMs: 400, groupTerminated: true });
+      expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+      // The orphan that kept writing the index in the 2026-10-08 incident.
+      expect(await waitGone(grandchild)).toBe(true);
+      expect(liveGroupCount()).toBe(0);
+    },
+    scaled(15_000),
+  );
 
-  it('escalates to SIGKILL when the group ignores SIGTERM', async () => {
-    const fake = script(
-      'stubborn-qmd',
-      `sh -c 'trap "" TERM; echo $$ > "${pidFile}"; while :; do sleep 1; done' &\nwait`,
-    );
-    const exec = new RealQmdExecutor({ binary: fake, maintenanceTimeout: 300, killGraceMs: 300 });
+  it(
+    'escalates to SIGKILL when the group ignores SIGTERM',
+    async () => {
+      const fake = script(
+        'stubborn-qmd',
+        `sh -c 'trap "" TERM; echo $$ > "${pidFile}"; while :; do sleep 1; done' &\nwait`,
+      );
+      const exec = new RealQmdExecutor({ binary: fake, maintenanceTimeout: 300, killGraceMs: 300 });
 
-    const r = await exec.execute(['update']);
-    const grandchild = Number(await waitForFile(pidFile));
+      const r = await exec.execute(['update']);
+      const grandchild = Number(await waitForFile(pidFile));
 
-    expect(r.failure).toMatchObject({ kind: 'timeout', groupTerminated: true });
-    expect(await waitGone(grandchild)).toBe(true);
-  }, 15_000);
+      expect(r.failure).toMatchObject({ kind: 'timeout', groupTerminated: true });
+      expect(await waitGone(grandchild)).toBe(true);
+    },
+    scaled(15_000),
+  );
 
-  it('reports the timeout with elapsed time, the limit and how to raise it', async () => {
-    const fake = script('slow-qmd', `sleep 300 &\necho $! > "${pidFile}"\nwait`);
-    const lifecycle = new IndexLifecycleManager(
-      new RealQmdExecutor({ binary: fake, maintenanceTimeout: 250, killGraceMs: 1_000 }),
-    );
+  it(
+    'reports the timeout with elapsed time, the limit and how to raise it',
+    async () => {
+      const fake = script('slow-qmd', `sleep 300 &\necho $! > "${pidFile}"\nwait`);
+      const lifecycle = new IndexLifecycleManager(
+        new RealQmdExecutor({ binary: fake, maintenanceTimeout: 250, killGraceMs: 1_000 }),
+      );
 
-    const r = await lifecycle.update();
+      const r = await lifecycle.update();
 
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.error.code).toBe('timeout');
-      expect(r.error.message).toMatch(/^qmd update timed out after \d+\.\ds \(limit 250 ms\)/);
-      expect(r.error.message).toContain('no qmd process is still writing the index');
-      expect(r.error.message).toContain(QMD_TIMEOUT_ENV);
-      expect(r.error.message).toContain('--timeout-ms');
-      expect(r.error.message).not.toContain('Failed to update index');
-    }
-  }, 15_000);
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        expect(r.error.code).toBe('timeout');
+        expect(r.error.message).toMatch(/^qmd update timed out after \d+\.\ds \(limit 250 ms\)/);
+        expect(r.error.message).toContain('no qmd process is still writing the index');
+        expect(r.error.message).toContain(QMD_TIMEOUT_ENV);
+        expect(r.error.message).toContain('--timeout-ms');
+        expect(r.error.message).not.toContain('Failed to update index');
+      }
+    },
+    scaled(15_000),
+  );
 
   it('a non-zero exit reports the exit code and a bounded stderr tail, not a timeout', async () => {
     const noisy = Array.from({ length: 50 }, (_v, i) => `echo "line ${i}" >&2`).join('\n');
@@ -253,16 +270,22 @@ describe.skipIf(!POSIX)('RealQmdExecutor process-group ownership', () => {
     );
   });
 
-  it('output beyond the cap terminates the group and is reported', async () => {
-    const fake = script('chatty-qmd', 'head -c 11000000 /dev/zero\nsleep 300');
-    const started = Date.now();
-    // A long grace that a flooding process would otherwise get: overflow
-    // must skip it and SIGKILL straight away.
-    const r = await new RealQmdExecutor({ binary: fake, killGraceMs: 10_000 }).execute(['update']);
-    expect(Date.now() - started).toBeLessThan(8_000);
-    expect(r.failure).toMatchObject({ kind: 'output_overflow' });
-    expect(describeQmdFailure(['update'], r).message).toContain('process group was terminated');
-  }, 15_000);
+  it(
+    'output beyond the cap terminates the group and is reported',
+    async () => {
+      const fake = script('chatty-qmd', 'head -c 11000000 /dev/zero\nsleep 300');
+      const started = Date.now();
+      // A long grace that a flooding process would otherwise get: overflow
+      // must skip it and SIGKILL straight away.
+      const r = await new RealQmdExecutor({ binary: fake, killGraceMs: 10_000 }).execute([
+        'update',
+      ]);
+      expect(Date.now() - started).toBeLessThan(8_000);
+      expect(r.failure).toMatchObject({ kind: 'output_overflow' });
+      expect(describeQmdFailure(['update'], r).message).toContain('process group was terminated');
+    },
+    scaled(15_000),
+  );
 
   it.each(['missing-binary', 'invalid-null-byte'])(
     'releases signal handlers after %s spawn failure',
@@ -312,17 +335,21 @@ describe.skipIf(!POSIX)('RealQmdExecutor process-group ownership', () => {
     return { exitSignal: await exited, grandchild };
   }
 
-  it('a SIGINT to the host process still takes the detached qmd group down', async () => {
-    // Detaching qmd into its own group means a terminal Ctrl-C no longer
-    // reaches it; the executor must forward it, or interrupting `reindex`
-    // would recreate the orphan. Drive a real host process to prove it.
-    const fake = script('slow-qmd', `sleep 300 &\necho $! > "${pidFile}"\nwait`);
-    const { exitSignal, grandchild } = await sigintHost(fake);
-    // The executor signals the qmd group, then re-raises SIGINT (no other
-    // listener) so the host still dies of it — with no survivor left behind.
-    expect(exitSignal).toBe('SIGINT');
-    expect(await waitGone(grandchild)).toBe(true);
-  }, 30_000);
+  it(
+    'a SIGINT to the host process still takes the detached qmd group down',
+    async () => {
+      // Detaching qmd into its own group means a terminal Ctrl-C no longer
+      // reaches it; the executor must forward it, or interrupting `reindex`
+      // would recreate the orphan. Drive a real host process to prove it.
+      const fake = script('slow-qmd', `sleep 300 &\necho $! > "${pidFile}"\nwait`);
+      const { exitSignal, grandchild } = await sigintHost(fake);
+      // The executor signals the qmd group, then re-raises SIGINT (no other
+      // listener) so the host still dies of it — with no survivor left behind.
+      expect(exitSignal).toBe('SIGINT');
+      expect(await waitGone(grandchild)).toBe(true);
+    },
+    scaled(30_000),
+  );
 
   async function hostHandlerScenario(kind: 'on' | 'once' | 'removed', order: 'before' | 'after') {
     const leaderFile = join(dir, 'handler-leader.pid');
@@ -427,51 +454,61 @@ describe.skipIf(!POSIX)('RealQmdExecutor process-group ownership', () => {
     30_000,
   );
 
-  it('owns a child when SIGINT arrives before spawn returns to the executor', async () => {
-    const fake = script('spawn-race-qmd', `sleep 300 &\necho $! > "${pidFile}"\nwait`);
-    const host = join(dir, 'spawn-race-host.mts');
-    const executorPath = resolve(HERE, '../executor/real-executor.ts');
-    // Widen the real registration gap deterministically: spawn a real launcher,
-    // wait for its grandchild, then signal the host before returning its PID to
-    // the executor. An unhandled SIGINT has Node's default fatal disposition.
-    writeFileSync(
-      host,
-      `import childProcess from 'node:child_process';\n` +
-        `import { syncBuiltinESMExports } from 'node:module';\n` +
-        `import { existsSync, readFileSync } from 'node:fs';\n` +
-        `const original = childProcess.spawn;\n` +
-        `childProcess.spawn = (...args) => {\n` +
-        `  const child = original(...args);\n` +
-        `  const pause = new Int32Array(new SharedArrayBuffer(4));\n` +
-        `  const deadline = Date.now() + 5000;\n` +
-        `  while ((!existsSync(${JSON.stringify(pidFile)}) || readFileSync(${JSON.stringify(pidFile)}, 'utf8').trim() === '') && Date.now() < deadline) Atomics.wait(pause, 0, 0, 5);\n` +
-        `  if (!existsSync(${JSON.stringify(pidFile)}) || readFileSync(${JSON.stringify(pidFile)}, 'utf8').trim() === '') throw new Error('fixture grandchild did not start before signal');\n` +
-        `  process.kill(Number(readFileSync(${JSON.stringify(pidFile)}, 'utf8').trim()), 0);\n` +
-        `  process.kill(process.pid, 'SIGINT');\n` +
-        `  Atomics.wait(pause, 0, 0, 50);\n` +
-        `  return child;\n` +
-        `};\n` +
-        `syncBuiltinESMExports();\n` +
-        `const { RealQmdExecutor } = await import(${JSON.stringify(executorPath)});\n` +
-        `await new RealQmdExecutor({ binary: ${JSON.stringify(fake)}, maintenanceTimeout: 60000 }).execute(['update']);\n`,
-    );
-    const loader = pathToFileURL(resolve(HERE, '../../../../node_modules/tsx/dist/loader.mjs'));
-    const child = spawn(process.execPath, ['--import', loader.href, host], { stdio: 'ignore' });
-    const exited = new Promise<NodeJS.Signals | null>((r) => child.on('exit', (_c, sig) => r(sig)));
-    const grandchild = Number(await waitForFile(pidFile, 10_000));
-    expect(await exited).toBe('SIGINT');
-    expect(await waitGone(grandchild)).toBe(true);
-  }, 30_000);
+  it(
+    'owns a child when SIGINT arrives before spawn returns to the executor',
+    async () => {
+      const fake = script('spawn-race-qmd', `sleep 300 &\necho $! > "${pidFile}"\nwait`);
+      const host = join(dir, 'spawn-race-host.mts');
+      const executorPath = resolve(HERE, '../executor/real-executor.ts');
+      // Widen the real registration gap deterministically: spawn a real launcher,
+      // wait for its grandchild, then signal the host before returning its PID to
+      // the executor. An unhandled SIGINT has Node's default fatal disposition.
+      writeFileSync(
+        host,
+        `import childProcess from 'node:child_process';\n` +
+          `import { syncBuiltinESMExports } from 'node:module';\n` +
+          `import { existsSync, readFileSync } from 'node:fs';\n` +
+          `const original = childProcess.spawn;\n` +
+          `childProcess.spawn = (...args) => {\n` +
+          `  const child = original(...args);\n` +
+          `  const pause = new Int32Array(new SharedArrayBuffer(4));\n` +
+          `  const deadline = Date.now() + 5000;\n` +
+          `  while ((!existsSync(${JSON.stringify(pidFile)}) || readFileSync(${JSON.stringify(pidFile)}, 'utf8').trim() === '') && Date.now() < deadline) Atomics.wait(pause, 0, 0, 5);\n` +
+          `  if (!existsSync(${JSON.stringify(pidFile)}) || readFileSync(${JSON.stringify(pidFile)}, 'utf8').trim() === '') throw new Error('fixture grandchild did not start before signal');\n` +
+          `  process.kill(Number(readFileSync(${JSON.stringify(pidFile)}, 'utf8').trim()), 0);\n` +
+          `  process.kill(process.pid, 'SIGINT');\n` +
+          `  Atomics.wait(pause, 0, 0, 50);\n` +
+          `  return child;\n` +
+          `};\n` +
+          `syncBuiltinESMExports();\n` +
+          `const { RealQmdExecutor } = await import(${JSON.stringify(executorPath)});\n` +
+          `await new RealQmdExecutor({ binary: ${JSON.stringify(fake)}, maintenanceTimeout: 60000 }).execute(['update']);\n`,
+      );
+      const loader = pathToFileURL(resolve(HERE, '../../../../node_modules/tsx/dist/loader.mjs'));
+      const child = spawn(process.execPath, ['--import', loader.href, host], { stdio: 'ignore' });
+      const exited = new Promise<NodeJS.Signals | null>((r) =>
+        child.on('exit', (_c, sig) => r(sig)),
+      );
+      const grandchild = Number(await waitForFile(pidFile, 10_000));
+      expect(await exited).toBe('SIGINT');
+      expect(await waitGone(grandchild)).toBe(true);
+    },
+    scaled(30_000),
+  );
 
-  it('a SIGINT to the host SIGKILLs a qmd group that ignores SIGTERM', async () => {
-    const fake = script(
-      'stubborn-qmd',
-      `sh -c 'trap "" TERM; echo $$ > "${pidFile}"; while :; do sleep 1; done' &\nwait`,
-    );
-    const { exitSignal, grandchild } = await sigintHost(fake);
-    expect(exitSignal).toBe('SIGINT');
-    expect(await waitGone(grandchild)).toBe(true);
-  }, 30_000);
+  it(
+    'a SIGINT to the host SIGKILLs a qmd group that ignores SIGTERM',
+    async () => {
+      const fake = script(
+        'stubborn-qmd',
+        `sh -c 'trap "" TERM; echo $$ > "${pidFile}"; while :; do sleep 1; done' &\nwait`,
+      );
+      const { exitSignal, grandchild } = await sigintHost(fake);
+      expect(exitSignal).toBe('SIGINT');
+      expect(await waitGone(grandchild)).toBe(true);
+    },
+    scaled(30_000),
+  );
 });
 
 describe('timeout budgets', () => {

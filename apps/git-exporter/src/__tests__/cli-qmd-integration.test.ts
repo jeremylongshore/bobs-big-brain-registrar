@@ -2,6 +2,7 @@ import {
   FIXTURE_QMD_BINARY,
   fixtureQmdArgs,
   fixtureQmdAvailable,
+  scaled,
 } from '@qmd-team-intent-kb/test-fixtures';
 /**
  * Integration test for demo stages 5-6 (bead `qmd-team-intent-kb-e3q`):
@@ -98,7 +99,7 @@ describe.skipIf(!HAS_QMD)(
   () => {
     it(
       'exports curated memories and finds them by keyword in qmd with a source citation',
-      { timeout: 30_000 },
+      { timeout: scaled(30_000) },
       async () => {
         // --- Arrange: a curated memory whose content has a distinctive keyword ---
         const mem = makeMemory({
@@ -133,7 +134,7 @@ describe.skipIf(!HAS_QMD)(
 
     it(
       'keeps two tenants in separate exported trees (per-tenant isolation)',
-      { timeout: 30_000 },
+      { timeout: scaled(30_000) },
       async () => {
         // Demonstrates the separation guarantee: filtering export by tenant only
         // materializes that tenant's memories, so an isolated qmd collection per

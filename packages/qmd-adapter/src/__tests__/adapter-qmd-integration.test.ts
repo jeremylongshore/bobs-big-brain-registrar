@@ -1,6 +1,7 @@
 import {
-  fixtureQmdOptions,
   fixtureQmdAvailable,
+  fixtureQmdOptions,
+  scaled,
   withFixtureQmdIndex,
 } from '@qmd-team-intent-kb/test-fixtures';
 /**
@@ -67,85 +68,93 @@ function writeExport(subdir: string, name: string, body: string): void {
 }
 
 describe.skipIf(!HAS_QMD)('QmdAdapter ↔ real qmd (production index path)', () => {
-  it('indexes the git-exporter output tree and returns a kb-curated citation', async () => {
-    // git-exporter writes an architecture memory into curated/
-    writeExport(
-      'curated',
-      'transformers.md',
-      '# Transformer attention mechanism\n\n' +
-        'The transformer attention mechanism computes scaled dot-product attention ' +
-        'over query, key, and value matrices. Self-attention lets the model weigh ' +
-        'sequence positions when producing each output representation.\n',
-    );
+  it(
+    'indexes the git-exporter output tree and returns a kb-curated citation',
+    async () => {
+      // git-exporter writes an architecture memory into curated/
+      writeExport(
+        'curated',
+        'transformers.md',
+        '# Transformer attention mechanism\n\n' +
+          'The transformer attention mechanism computes scaled dot-product attention ' +
+          'over query, key, and value matrices. Self-attention lets the model weigh ' +
+          'sequence positions when producing each output representation.\n',
+      );
 
-    const adapter = new QmdAdapter(
-      { tenantId: 'demo-e2e', exportDir },
-      withFixtureQmdIndex(
-        new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'demo-e2e')),
-      ),
-    );
+      const adapter = new QmdAdapter(
+        { tenantId: 'demo-e2e', exportDir },
+        withFixtureQmdIndex(
+          new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'demo-e2e')),
+        ),
+      );
 
-    const ensured = await adapter.ensureCollections();
-    expect(ensured.ok).toBe(true);
-    if (ensured.ok) {
-      // kb-inbox has no exported source, so it is NOT registered
-      expect(ensured.value).toEqual([
-        'kb-curated',
-        'kb-decisions',
-        'kb-guides',
-        'kb-archive',
-        'kb-bulk',
-      ]);
-    }
+      const ensured = await adapter.ensureCollections();
+      expect(ensured.ok).toBe(true);
+      if (ensured.ok) {
+        // kb-inbox has no exported source, so it is NOT registered
+        expect(ensured.value).toEqual([
+          'kb-curated',
+          'kb-decisions',
+          'kb-guides',
+          'kb-archive',
+          'kb-bulk',
+        ]);
+      }
 
-    const updated = await adapter.update();
-    expect(updated.ok).toBe(true);
+      const updated = await adapter.update();
+      expect(updated.ok).toBe(true);
 
-    // Name the bound tenant — the adapter is fail-closed on an omitted
-    // tenantId (c5k.2), so an unscoped query would correctly return nothing.
-    const found = await adapter.query('attention', 'curated', 'demo-e2e');
-    expect(found.ok).toBe(true);
-    if (found.ok) {
-      expect(found.value.length).toBeGreaterThan(0);
-      const hit = found.value.find((r) => r.collection === 'kb-curated');
-      expect(hit).toBeDefined();
-      // The qmd:// URI is the citation: collection name + exported file path.
-      expect(hit!.file).toMatch(/qmd:\/\/kb-curated\/.*transformers\.md/);
-    }
-  }, 30000);
+      // Name the bound tenant — the adapter is fail-closed on an omitted
+      // tenantId (c5k.2), so an unscoped query would correctly return nothing.
+      const found = await adapter.query('attention', 'curated', 'demo-e2e');
+      expect(found.ok).toBe(true);
+      if (found.ok) {
+        expect(found.value.length).toBeGreaterThan(0);
+        const hit = found.value.find((r) => r.collection === 'kb-curated');
+        expect(hit).toBeDefined();
+        // The qmd:// URI is the citation: collection name + exported file path.
+        expect(hit!.file).toMatch(/qmd:\/\/kb-curated\/.*transformers\.md/);
+      }
+    },
+    scaled(30000),
+  );
 
-  it('isolates tenants: a second tenant does not see the first tenant content', async () => {
-    writeExport(
-      'curated',
-      'transformers.md',
-      '# Transformer attention\n\nScaled dot-product attention over query/key/value.\n',
-    );
+  it(
+    'isolates tenants: a second tenant does not see the first tenant content',
+    async () => {
+      writeExport(
+        'curated',
+        'transformers.md',
+        '# Transformer attention\n\nScaled dot-product attention over query/key/value.\n',
+      );
 
-    // Tenant A indexes the export tree.
-    const tenantA = new QmdAdapter(
-      { tenantId: 'tenant-a', exportDir },
-      withFixtureQmdIndex(
-        new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'tenant-a')),
-      ),
-    );
-    expect((await tenantA.ensureCollections()).ok).toBe(true);
-    expect((await tenantA.update()).ok).toBe(true);
-    const aHit = await tenantA.query('attention', 'curated', 'tenant-a');
-    expect(aHit.ok).toBe(true);
-    if (aHit.ok) expect(aHit.value.length).toBeGreaterThan(0);
+      // Tenant A indexes the export tree.
+      const tenantA = new QmdAdapter(
+        { tenantId: 'tenant-a', exportDir },
+        withFixtureQmdIndex(
+          new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'tenant-a')),
+        ),
+      );
+      expect((await tenantA.ensureCollections()).ok).toBe(true);
+      expect((await tenantA.update()).ok).toBe(true);
+      const aHit = await tenantA.query('attention', 'curated', 'tenant-a');
+      expect(aHit.ok).toBe(true);
+      if (aHit.ok) expect(aHit.value.length).toBeGreaterThan(0);
 
-    // Tenant B has its own (empty) export tree + its own XDG dirs → finds nothing.
-    const tenantBExport = join(workDir, 'kb-export-b');
-    const tenantB = new QmdAdapter(
-      { tenantId: 'tenant-b', exportDir: tenantBExport },
-      withFixtureQmdIndex(
-        new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'tenant-b')),
-      ),
-    );
-    expect((await tenantB.ensureCollections()).ok).toBe(true);
-    expect((await tenantB.update()).ok).toBe(true);
-    const bHit = await tenantB.query('attention', 'curated', 'tenant-b');
-    expect(bHit.ok).toBe(true);
-    if (bHit.ok) expect(bHit.value).toHaveLength(0);
-  }, 30000);
+      // Tenant B has its own (empty) export tree + its own XDG dirs → finds nothing.
+      const tenantBExport = join(workDir, 'kb-export-b');
+      const tenantB = new QmdAdapter(
+        { tenantId: 'tenant-b', exportDir: tenantBExport },
+        withFixtureQmdIndex(
+          new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'tenant-b')),
+        ),
+      );
+      expect((await tenantB.ensureCollections()).ok).toBe(true);
+      expect((await tenantB.update()).ok).toBe(true);
+      const bHit = await tenantB.query('attention', 'curated', 'tenant-b');
+      expect(bHit.ok).toBe(true);
+      if (bHit.ok) expect(bHit.value).toHaveLength(0);
+    },
+    scaled(30000),
+  );
 });

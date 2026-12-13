@@ -1,6 +1,7 @@
 import {
-  fixtureQmdOptions,
   fixtureQmdAvailable,
+  fixtureQmdOptions,
+  scaled,
   withFixtureQmdIndex,
 } from '@qmd-team-intent-kb/test-fixtures';
 /**
@@ -80,92 +81,110 @@ const CONTROLS = [
 ];
 
 describe.skipIf(!HAS_QMD)('search-health canary ↔ real qmd', () => {
-  it('is DEGRADED on an empty/unregistered tenant (the incident)', async () => {
-    seedCorpus(); // corpus exists on disk, but the tenant index is not built yet
-    const adapter = new QmdAdapter(
-      { tenantId: 'canary-empty', exportDir },
-      withFixtureQmdIndex(
-        new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'canary-empty')),
-      ),
-    );
+  it(
+    'is DEGRADED on an empty/unregistered tenant (the incident)',
+    async () => {
+      seedCorpus(); // corpus exists on disk, but the tenant index is not built yet
+      const adapter = new QmdAdapter(
+        { tenantId: 'canary-empty', exportDir },
+        withFixtureQmdIndex(
+          new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'canary-empty')),
+        ),
+      );
 
-    const report = await runSearchCanary(adapter, 'canary-empty', { controls: CONTROLS });
+      const report = await runSearchCanary(adapter, 'canary-empty', { controls: CONTROLS });
 
-    expect(report.healthy).toBe(false);
-    expect(report.controls.every((c) => c.hits === 0)).toBe(true);
-  }, 30000);
+      expect(report.healthy).toBe(false);
+      expect(report.controls.every((c) => c.hits === 0)).toBe(true);
+    },
+    scaled(30000),
+  );
 
-  it('reindex() rebuilds the index → canary goes HEALTHY with cited hits', async () => {
-    seedCorpus();
-    const adapter = new QmdAdapter(
-      { tenantId: 'canary-rebuild', exportDir },
-      withFixtureQmdIndex(
-        new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'canary-rebuild')),
-      ),
-    );
+  it(
+    'reindex() rebuilds the index → canary goes HEALTHY with cited hits',
+    async () => {
+      seedCorpus();
+      const adapter = new QmdAdapter(
+        { tenantId: 'canary-rebuild', exportDir },
+        withFixtureQmdIndex(
+          new RealQmdExecutor(
+            fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'canary-rebuild'),
+          ),
+        ),
+      );
 
-    // BEFORE: degraded.
-    const before = await runSearchCanary(adapter, 'canary-rebuild', { controls: CONTROLS });
-    expect(before.healthy).toBe(false);
+      // BEFORE: degraded.
+      const before = await runSearchCanary(adapter, 'canary-rebuild', { controls: CONTROLS });
+      expect(before.healthy).toBe(false);
 
-    // Rebuild the derived index.
-    const rebuilt = await reindex(adapter);
-    expect(rebuilt.ok).toBe(true);
-    if (rebuilt.ok) {
-      expect(rebuilt.value.collectionsCreated).toContain('kb-curated');
-      expect(rebuilt.value.indexUpdated).toBe(true);
-    }
+      // Rebuild the derived index.
+      const rebuilt = await reindex(adapter);
+      expect(rebuilt.ok).toBe(true);
+      if (rebuilt.ok) {
+        expect(rebuilt.value.collectionsCreated).toContain('kb-curated');
+        expect(rebuilt.value.indexUpdated).toBe(true);
+      }
 
-    // AFTER: healthy, and the hits carry real qmd:// citations.
-    const after = await runSearchCanary(adapter, 'canary-rebuild', { controls: CONTROLS });
-    expect(after.healthy).toBe(true);
-    expect(after.controls.every((c) => c.hits >= 1)).toBe(true);
+      // AFTER: healthy, and the hits carry real qmd:// citations.
+      const after = await runSearchCanary(adapter, 'canary-rebuild', { controls: CONTROLS });
+      expect(after.healthy).toBe(true);
+      expect(after.controls.every((c) => c.hits >= 1)).toBe(true);
 
-    const cited = await adapter.query('audit chain receipts', 'all', 'canary-rebuild');
-    expect(cited.ok).toBe(true);
-    if (cited.ok) {
-      expect(cited.value.some((r) => r.file.startsWith('qmd://'))).toBe(true);
-    }
-  }, 30000);
+      const cited = await adapter.query('audit chain receipts', 'all', 'canary-rebuild');
+      expect(cited.ok).toBe(true);
+      if (cited.ok) {
+        expect(cited.value.some((r) => r.file.startsWith('qmd://'))).toBe(true);
+      }
+    },
+    scaled(30000),
+  );
 
-  it('is idempotent — a second reindex creates no collections and stays healthy', async () => {
-    seedCorpus();
-    const adapter = new QmdAdapter(
-      { tenantId: 'canary-idem', exportDir },
-      withFixtureQmdIndex(
-        new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'canary-idem')),
-      ),
-    );
+  it(
+    'is idempotent — a second reindex creates no collections and stays healthy',
+    async () => {
+      seedCorpus();
+      const adapter = new QmdAdapter(
+        { tenantId: 'canary-idem', exportDir },
+        withFixtureQmdIndex(
+          new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'canary-idem')),
+        ),
+      );
 
-    const first = await reindex(adapter);
-    expect(first.ok).toBe(true);
+      const first = await reindex(adapter);
+      expect(first.ok).toBe(true);
 
-    const second = await reindex(adapter);
-    expect(second.ok).toBe(true);
-    if (second.ok) {
-      // Nothing new to register on the re-run — the idempotency signal.
-      expect(second.value.collectionsCreated).toEqual([]);
-    }
+      const second = await reindex(adapter);
+      expect(second.ok).toBe(true);
+      if (second.ok) {
+        // Nothing new to register on the re-run — the idempotency signal.
+        expect(second.value.collectionsCreated).toEqual([]);
+      }
 
-    const report = await runSearchCanary(adapter, 'canary-idem', { controls: CONTROLS });
-    expect(report.healthy).toBe(true);
-  }, 30000);
+      const report = await runSearchCanary(adapter, 'canary-idem', { controls: CONTROLS });
+      expect(report.healthy).toBe(true);
+    },
+    scaled(30000),
+  );
 
-  it('--heal self-repairs an empty tenant from kb-export in one call', async () => {
-    seedCorpus();
-    const adapter = new QmdAdapter(
-      { tenantId: 'canary-heal', exportDir },
-      withFixtureQmdIndex(
-        new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'canary-heal')),
-      ),
-    );
+  it(
+    '--heal self-repairs an empty tenant from kb-export in one call',
+    async () => {
+      seedCorpus();
+      const adapter = new QmdAdapter(
+        { tenantId: 'canary-heal', exportDir },
+        withFixtureQmdIndex(
+          new RealQmdExecutor(fixtureQmdOptions(process.env['TEAMKB_BASE_PATH']!, 'canary-heal')),
+        ),
+      );
 
-    const report = await runSearchCanary(adapter, 'canary-heal', {
-      controls: CONTROLS,
-      heal: true,
-    });
+      const report = await runSearchCanary(adapter, 'canary-heal', {
+        controls: CONTROLS,
+        heal: true,
+      });
 
-    expect(report.healthy).toBe(true);
-    expect(report.healed).toEqual({ attempted: true, reindexOk: true, recheckHealthy: true });
-  }, 30000);
+      expect(report.healthy).toBe(true);
+      expect(report.healed).toEqual({ attempted: true, reindexOk: true, recheckHealthy: true });
+    },
+    scaled(30000),
+  );
 });
