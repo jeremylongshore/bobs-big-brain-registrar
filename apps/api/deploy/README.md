@@ -290,6 +290,46 @@ version-checked.
   With nothing there, each search still answers from the lexical indexes.
   `TEAMKB_DENSE_ENABLED=false` turns it off.
 
+## Checking that search still finds what it holds
+
+A retrieval check you can run on a timer, built from your own brain: no labeled
+queries, floor or corpus of ours is involved. `freeze` snapshots your export
+tree and picks up to 50 memories (deterministically, by hash); each memory's
+title becomes a query whose right answer is that memory's own `qmd://`
+citation. `run` builds a **throwaway** index from the snapshot (your live index
+is never read or written), runs the queries through the same search path the
+API uses, and compares Recall@10 with your floor.
+
+It catches a broken or partial index, a qmd upgrade that stops matching, and a
+lost result. It does not measure how well search answers the questions people
+really ask; it measures only the lexical arms (dense search needs the embedding
+service and a full embedding, and is left out).
+
+```bash
+# container (WORKDIR /app; the entrypoint selects the image's qmd)
+E="docker compose --env-file brain-api.env run --rm brain-api node node_modules/@qmd-team-intent-kb/qmd-adapter/dist/eval/install-eval.js"
+$E freeze      # once, after the brain holds memories
+$E run         # first run: exit 3, writes <base>/eval/floor.proposed.json
+
+# bare-Linux install (the qmd the service uses must be on this PATH or in
+# TEAMKB_QMD_BIN)
+cd /opt/brain-api && sudo -u brain-api env HOME=/var/lib/brain TEAMKB_BASE_PATH=/var/lib/brain \
+  node node_modules/@qmd-team-intent-kb/qmd-adapter/dist/eval/install-eval.js run
+```
+
+Review `floor.proposed.json`, then rename it to `floor.json` in the same
+directory (`<base>/eval/`, or `TEAMKB_EVAL_DIR`). From then on `run` exits 0
+when the floor holds and 1 when a score falls below it. Exit 2 means it could
+not run (qmd unavailable, an empty index, or the snapshot or queries no longer
+match `lock.json`). With `TEAMKB_ALERT_CMD` set, exits 1 and 2 call it as
+`high brain-eval <text>`; without it the result is only printed. Schedule `run`
+from cron or a systemd timer, for example daily.
+
+`freeze` refuses to replace an existing snapshot unless given `--force`, because
+the floor belongs to the snapshot it was measured on; with `--force` the old
+floor is kept aside as `floor.superseded-<time>.json` and the next `run`
+proposes a new one. `--max-items N` changes the sample size.
+
 ## What this does not do yet
 
 - **TLS only through a proxy.** The API itself speaks plain HTTP. Use

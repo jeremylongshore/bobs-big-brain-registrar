@@ -67,6 +67,7 @@ import { QmdAdapter } from '../adapter.js';
 import { getQmdTenantIndexPath, type QmdAdapterConfig } from '../config.js';
 import { reindex } from '../reindex/reindex.js';
 import { runEval } from './run-eval.js';
+import type { EvalDataset } from './eval-types.js';
 import { stratify, formatStratifiedReport } from './stratified-report.js';
 import type { StratifiedReport } from './stratified-report.js';
 import { qmdRetrievalFn } from './qmd-retrieval.js';
@@ -251,8 +252,13 @@ function qmdAvailable(): boolean {
  * TEAMKB_BASE_PATH MUST already point at `tmpBase` before calling — the
  * adapter's executor snapshots the tenant env at construction time.
  */
-function extractSnapshot(tarballPath: string, tmpBase: string): string {
-  execFileSync('tar', ['-x', '--zstd', '-f', tarballPath, '-C', tmpBase], { stdio: 'inherit' });
+export function extractSnapshot(
+  tarballPath: string,
+  tmpBase: string,
+  compression: 'zstd' | 'gzip' = 'zstd',
+): string {
+  const flag = compression === 'gzip' ? '--gzip' : '--zstd';
+  execFileSync('tar', ['-x', flag, '-f', tarballPath, '-C', tmpBase], { stdio: 'inherit' });
   const exportDir = join(tmpBase, 'kb-export');
   if (!existsSync(exportDir)) {
     throw new Error(
@@ -263,7 +269,7 @@ function extractSnapshot(tarballPath: string, tmpBase: string): string {
 }
 
 /** Wall-clock + outcome of a dense index build inside an eval arm (B4). */
-interface DenseBuildInfo {
+export interface DenseBuildInfo {
   wallClockMs: number;
   embedded: number;
   skipped: number;
@@ -271,8 +277,8 @@ interface DenseBuildInfo {
   totalDocs: number;
 }
 
-/** Build a temp index over `exportDir` and run the full governed-brain-v1 set. */
-async function evalCorpus(
+/** Build a temp index over `exportDir` and run a query set (default governed-brain-v1). */
+export async function evalCorpus(
   exportDir: string,
   backendLabel: string,
   opts: {
@@ -296,6 +302,8 @@ async function evalCorpus(
      * misread as hung when it was actually still building.
      */
     logProgress?: boolean;
+    /** Query set to run; defaults to this company's governed-brain-v1. */
+    dataset?: EvalDataset;
   } = {},
 ): Promise<
   | { ok: true; sr: StratifiedReport; perQuery: EvalPerQuery[]; denseBuild?: DenseBuildInfo }
@@ -349,8 +357,9 @@ async function evalCorpus(
         `(${report.skipped} skipped) in ${(wallClockMs / 60_000).toFixed(1)} min`,
     );
   }
+  const dataset = opts.dataset ?? GOVERNED_BRAIN_V1_DATASET;
   const baseRetrieve = qmdRetrievalFn(adapter, ANCHOR_TENANT, 'curated');
-  const totalQueries = GOVERNED_BRAIN_V1_DATASET.queries.length;
+  const totalQueries = dataset.queries.length;
   let queryNum = 0;
   const retrieve = opts.logProgress
     ? async (q: string, k: number): Promise<string[]> => {
@@ -364,7 +373,7 @@ async function evalCorpus(
         return ids;
       }
     : baseRetrieve;
-  const report = await runEval(GOVERNED_BRAIN_V1_DATASET, retrieve, {
+  const report = await runEval(dataset, retrieve, {
     k: 10,
     backend: backendLabel,
   });
@@ -379,7 +388,7 @@ async function evalCorpus(
   return {
     ok: true,
     ...(denseBuild ? { denseBuild } : {}),
-    sr: stratify(report, GOVERNED_BRAIN_V1_DATASET.queries),
+    sr: stratify(report, dataset.queries),
     perQuery: report.perQuery.map((q) => ({
       id: q.id,
       kind: q.kind ?? 'untagged',
@@ -391,7 +400,7 @@ async function evalCorpus(
   };
 }
 
-interface EvalPerQuery {
+export interface EvalPerQuery {
   id: string;
   kind: string;
   query: string;
