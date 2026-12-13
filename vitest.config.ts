@@ -2,11 +2,33 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from 'vitest/config';
 
+import { availableParallelism, loadavg } from 'node:os';
+
+// Same formula as loadScale() in packages/test-fixtures/src/load-scale.ts, kept
+// inline because configuration may not import the test-fixtures package
+// (dependency-cruiser invariant 5). Change both together.
+function scaled(ms: number): number {
+  const forced = Number(process.env['TEST_TIME_SCALE']);
+  const factor =
+    Number.isFinite(forced) && forced >= 1
+      ? Math.min(10, Math.floor(forced))
+      : Math.min(
+          6,
+          Math.max(1, Math.ceil(loadavg()[0]! / Math.max(1, availableParallelism()) + 0.5)),
+        );
+  return ms * factor;
+}
+
 export default defineConfig({
   test: {
     // File workers also launch bounded Node/qmd children. Limit file concurrency
     // to reduce competition; this does not reserve CPU capacity.
     maxWorkers: '50%',
+    // Vitest's defaults (5 s per test, 10 s per hook), scaled by the machine's
+    // current load so a busy shared box does not fail correct tests. Idle
+    // machines and CI keep the defaults (packages/test-fixtures/src/load-scale.ts).
+    testTimeout: scaled(5_000),
+    hookTimeout: scaled(10_000),
     globalSetup: [
       fileURLToPath(new URL('./tests/support/fixture-global-setup.ts', import.meta.url)),
     ],
