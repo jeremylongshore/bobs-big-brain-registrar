@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The API container image now carries qmd as an owned, manifest-verified runtime at
+  `/opt/bbb-qmd-runtime`, so a container server answers with `qmd://` citations instead of
+  falling back to uncited text match. It is staged in the builder with a new `keyword-only`
+  profile (`scripts/stage-qmd-runtime.mjs --profile keyword-only`) that leaves out
+  node-llama-cpp's ~700 MB local-model binaries, records each omission and the profile in the
+  manifest, and is verified again at image build and at every API start. Image builds pass
+  `BBB_SOURCE_COMMIT`, recorded as a declared (not observed) source commit.
+- `TEAMKB_INDEX_REFRESH_INTERVAL_SECONDS`: an opt-in API timer that re-indexes the tenant whenever
+  its measured staleness is non-zero, so promotions made outside the API (`brain-admin`, a
+  scheduled govern pass) become searchable. The image sets 60 s; it is off by default elsewhere.
+  All API index refreshes now run one at a time.
+- The image smoke (`apps/api/deploy/smoke-image.sh`) now proves cited search through both paths:
+  an API promotion and a `brain-admin` approval.
+
 ### Changed
 
 - Pin `@tobilu/qmd` 2.9.0 (was 2.5.3) in the root and `packages/qmd-runtime`, with the owned

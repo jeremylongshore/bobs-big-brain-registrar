@@ -25,6 +25,11 @@ services:
     build:
       context: ../../..
       dockerfile: apps/api/deploy/Dockerfile
+      args:
+        # Required by the build: the commit being built, recorded in the owned
+        # qmd runtime's manifest. Build with
+        #   BBB_SOURCE_COMMIT=$(git rev-parse HEAD) docker compose ... build
+        BBB_SOURCE_COMMIT: ${BBB_SOURCE_COMMIT:-}
 
     env_file:
       - brain-api.env

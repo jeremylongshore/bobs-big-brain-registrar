@@ -26,6 +26,26 @@ package nodes, outside/dangling links and content drift are refusals. The packag
 inventory is limited to 2 GiB. A successful stage prints a private candidate
 directory and manifest hash.
 
+Two options change what is staged and recorded:
+
+- `--profile keyword-only` leaves out optional packages named `@node-llama-cpp/*`,
+  node-llama-cpp's prebuilt local-model binaries (CPU, CUDA, Vulkan, Metal; about
+  700 MB). qmd's keyword commands (`collection add`, `update`, `search`) never
+  load them; its model-based modes (`embed`, `vsearch`, `query`) will not work in
+  such a runtime. Each omission is recorded in the graph's `missingOptional` with
+  the reason `profile:keyword-only`, the manifest names the profile, and runtime
+  verification repeats exactly that omission. Any other missing host-compatible
+  optional package is still a refusal.
+- `--source-commit <sha>` is for image builds, whose context has no `.git`. The
+  manifest records that commit with `observation: "declared"` and
+  `uncommittedCandidate: true`, because no working tree was inspected; the
+  `sourceFiles` hashes still bind the exact staging inputs. The API image uses
+  both options and `--shared` (see `apps/api/deploy/Dockerfile`).
+- `--shared` creates the runtime root with mode 0755 instead of the private
+  0700, and its `runtime-manifest.json` 0644 instead of 0600, for an image where
+  root owns the runtime and a different user runs it. The root's mode is part of
+  the manifest inventory, so it is verified like any other.
+
 The manifest records expected lock archive integrities separately from hashes of
 actual installed source files and copied native files. These are different kinds
 of evidence: no registry tarball verification or native ABI compatibility follows

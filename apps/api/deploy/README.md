@@ -81,7 +81,8 @@ A token record, for reference:
 ```bash
 cd apps/api/deploy
 cp brain-api.env.example brain-api.env      # set TEAMKB_TENANT_ID
-docker compose --env-file brain-api.env build
+# The build records the commit it was built from (the build context has no .git).
+BBB_SOURCE_COMMIT=$(git rev-parse HEAD) docker compose --env-file brain-api.env build
 # The first token, minted into the data volume before the first start: in
 # production mode the server refuses to start with no token at all.
 docker compose --env-file brain-api.env run --rm brain-api \
@@ -255,21 +256,33 @@ hold or the secret gate. No restart is needed.
 
 ## What search needs
 
-At start the API looks once for the `qmd` binary (`TEAMKB_QMD_BIN`, then `qmd`
-on `PATH`, then `$HOME/.bun/bin/qmd`).
+At start the API selects qmd once. A declared owned runtime
+(`TEAMKB_QMD_RUNTIME`, a root plus its manifest SHA-256) comes first and is
+verified file by file against its manifest; otherwise it looks for a `qmd`
+binary (`TEAMKB_QMD_BIN`, then `qmd` on `PATH`, then `$HOME/.bun/bin/qmd`), which
+is only version-checked.
 
+- **The container image carries qmd** as an owned runtime at
+  `/opt/bbb-qmd-runtime`, built from the lockfile-pinned version with the
+  keyword-only profile (no local-model binaries). The start wrapper selects it;
+  set `TEAMKB_QMD_RUNTIME` yourself only to choose a different one. The start
+  log says `qmd wired — cited search enabled`.
 - **qmd found:** search goes through qmd over the exported Markdown in
   `TEAMKB_EXPORT_DIR`, results carry `qmd://` citations, and the tenant's index
   lives under `<base>/qmd-index/<tenant>`.
-- **qmd not found:** search is a plain text match over the database, with no
-  citations, for the life of the process. The log says
-  `qmd unavailable — falling back to SQLite text-match (no citations)`.
-  **The container image does not include qmd**, so the container is in this
-  mode. **The plugin's team mode shows only cited results**, so teammates
-  searching through the plugin see nothing from a server in this mode, even
-  though the API itself returns the matches. Until the image carries qmd, use
-  the bare-Linux path with qmd installed for a team that searches through the
-  plugin.
+- **qmd not found** (a bare-Linux install without qmd): search is a plain text
+  match over the database, with no citations, for the life of the process. The
+  log says `qmd unavailable — falling back to SQLite text-match (no citations)`.
+  **The plugin's team mode shows only cited results**, so teammates searching
+  through the plugin see nothing from a server in this mode.
+- **Keeping the index current.** A promotion through the API re-indexes right
+  away. Promotions made elsewhere (`brain-admin`, a scheduled govern pass) are
+  picked up by the API's stale-index check:
+  `TEAMKB_INDEX_REFRESH_INTERVAL_SECONDS` (the image sets 60; unset or `0` turns
+  it off; 10 to 86400 otherwise). It re-indexes only when the tenant's index is
+  behind, and also builds the first index of a new or restored server. Leave it
+  off on a host that already re-indexes on its own schedule, so two jobs never
+  write one index.
 - **Dense (embedding) search** only applies when qmd is found. It calls an
   embedding service at `http://127.0.0.1:8098`, an address fixed in the code.
   With nothing there, each search still answers from the lexical indexes.
@@ -284,7 +297,9 @@ on `PATH`, then `$HOME/.bun/bin/qmd`).
   (OAuth) is a separate decision and is not offered here.
 - **Token changes need a restart** except `revoke --api`; the server reads
   `tokens.json` only at start.
-- **No qmd in the image**, so no citations from the container (see above).
+- **Keyword search only from the image's qmd.** Its qmd has no local models, so
+  qmd's own meaning-based modes (`vsearch`, `query`) are unavailable; the API's
+  dense arm needs the separate embedder service (see "What search needs").
 - **One tenant per server process.** Several businesses need several installs.
 - **The systemd path is untested** beyond `systemd-analyze verify`.
 - **No compile, backup or monitoring** is set up by this folder. Those are

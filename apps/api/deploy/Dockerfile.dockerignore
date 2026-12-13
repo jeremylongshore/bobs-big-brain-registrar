@@ -16,6 +16,9 @@
 !tsconfig.base.json
 !apps
 !packages
+# The owned-qmd stager and its copier (the image ships qmd as a verified runtime).
+!scripts/stage-qmd-runtime.mjs
+!scripts/lib/copy-qmd-runtime.mjs
 
 # Never take host build output: native addons compiled on the host would not
 # match the image, and a stale tsbuildinfo makes tsc skip emitting dist.
