@@ -74,10 +74,10 @@ function fixture(exitCode = 0) {
       nodes: {
         qmd: {
           name: '@tobilu/qmd',
-          version: '2.5.3',
-          dependencies: { '@modelcontextprotocol/sdk': 'sdk', zod: 'zod' },
+          version: '2.9.0',
+          dependencies: { '@modelcontextprotocol/server': 'sdk', zod: 'zod' },
         },
-        sdk: { name: '@modelcontextprotocol/sdk', version: '1.32.2' },
+        sdk: { name: '@modelcontextprotocol/server', version: '2.4.0' },
         zod: { name: 'zod', version: '4.6.7' },
       },
     },
@@ -250,7 +250,7 @@ describe('strict recovery registry inspection', () => {
   it('refuses nonowned selection rather than interpreting an arbitrary binary as this profile', () => {
     const f = fixture();
     vi.stubEnv('TEAMKB_QMD_BIN', '/usr/bin/true');
-    expect(() => inspectRecoveryQmdRegistry(f.options)).toThrow('owned qmd2.5.3');
+    expect(() => inspectRecoveryQmdRegistry(f.options)).toThrow('owned qmd 2.9.0');
   });
   it('accepts qmd initialization model URI metadata without changing collection requirements', () => {
     const f = fixture();

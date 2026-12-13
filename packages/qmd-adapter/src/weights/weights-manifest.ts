@@ -10,8 +10,8 @@ import type { WeightsManifest } from './verify-weights.js';
  * Face artifacts are immutable, so the SHA-256 is the canonical pin.
  *
  * CAVEAT (embedding + query-expansion): captured under qmd 2.0.1's downloads,
- * while the canonical pin is `@tobilu/qmd` 2.5.3 (see `gsb.lock.json` + this
- * package). Re-confirm those two against 2.5.3's model set when the semantic
+ * while the canonical pin is `@tobilu/qmd` 2.9.0 (see `gsb.lock.json` + this
+ * package). Re-confirm those two against 2.9.0's model set when the semantic
  * backend (bead 0t9.3) ships — they remain UNSHIPPED and unexercised. The
  * verification primitive is correct regardless of which values are pinned;
  * only the pinned values need confirming.
@@ -24,8 +24,8 @@ import type { WeightsManifest } from './verify-weights.js';
  */
 export const QMD_WEIGHTS_MANIFEST: WeightsManifest = {
   schemaVersion: 1,
-  qmd: { npmPackage: '@tobilu/qmd', version: '2.5.3' },
-  note: 'Embedding + query-expansion hashes captured under qmd 2.0.1; re-confirm against the canonical 2.5.3 model set before the semantic path ships (bead 0t9.3). The reranker hash was re-verified against the on-disk GGUF on 2026-07-19 (B1) and is actively served by bbb-reranker.service.',
+  qmd: { npmPackage: '@tobilu/qmd', version: '2.9.0' },
+  note: 'Embedding + query-expansion hashes captured under qmd 2.0.1; re-confirm against the canonical 2.9.0 model set before the semantic path ships (bead 0t9.3). The reranker hash was re-verified against the on-disk GGUF on 2026-07-19 (B1) and is actively served by bbb-reranker.service.',
   models: [
     {
       id: 'embedding',

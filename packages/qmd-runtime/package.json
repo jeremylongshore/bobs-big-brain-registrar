@@ -12,6 +12,6 @@
     "README.md"
   ],
   "dependencies": {
-    "@tobilu/qmd": "2.5.3"
+    "@tobilu/qmd": "2.9.0"
   }
 }

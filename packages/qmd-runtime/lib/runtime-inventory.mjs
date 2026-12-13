@@ -14,7 +14,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep, posix } from 'node:p
 
 export const MAX_RUNTIME_BYTES = 2 * 1024 ** 3;
 export const UPSTREAM_LAUNCHER_SHA256 =
-  '6d13280557777ff5b9b2cb639818b77a888150bf5def2fd730f9e6e66b8e7e48';
+  '850b36ed5d41512271c7bab5875cc6b0cb3ec6713224e9036cf3a7bb2af24952';
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
@@ -119,7 +119,7 @@ function snapshotId(lock, name, version) {
 /** Project the selected lock edges, never upstream manifest version ranges. */
 export function projectLock(lock, importer) {
   const selected = lock.importers[importer]?.dependencies?.['@tobilu/qmd'];
-  if (selected?.specifier !== '2.5.3') throw new Error('Exact production qmd dependency required');
+  if (selected?.specifier !== '2.9.0') throw new Error('Exact production qmd dependency required');
   const root = snapshotId(lock, '@tobilu/qmd', selected.version);
   const nodes = {};
   function visit(id) {

@@ -18,18 +18,19 @@ import {
   readRegistry,
   type RegistryBindings,
 } from './registry-files.js';
+import { PINNED_QMD_VERSION } from '../qmd-pin.js';
 
 export interface RecoveryQmdRegistryOptions {
   tenantId: string;
   basePath: string;
   exportDir: string;
-  /** Strict support is initially limited to the manifest-bound qmd2.5.3 profile. */
+  /** Strict support is limited to the manifest-bound profile of the pinned qmd. */
   qmdRuntime: OwnedQmdRuntime;
   /** Explicit setup inspection only: absent/subset registries are not verified indexes. */
   allowPartial?: boolean;
 }
 export interface RecoveryQmdRegistryInspection {
-  profile: 'qmd-2.5.3';
+  profile: `qmd-${typeof PINNED_QMD_VERSION}`;
   state: 'complete' | 'partial';
   tenantId: string;
   registryPath: string;
@@ -55,7 +56,7 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-/** qmd2.5.3 persists these URI strings during CLI initialization; no model is run. */
+/** qmd (2.5.3 and 2.9.0 alike) persists these URI strings during CLI initialization; no model is run. */
 function validateModelMetadata(value: unknown): void {
   if (value === undefined) return;
   const models = object(value);
@@ -131,8 +132,11 @@ export function inspectRecoveryQmdRegistry(
     throw new Error('Unsupported recovery tenant');
   if (options.qmdRuntime === undefined) throw new Error('Explicit owned runtime required');
   const selected = resolveQmdCommand({ ownedRuntime: options.qmdRuntime });
-  if (selected.provenance.source !== 'owned' || selected.provenance.runtime?.qmdVersion !== '2.5.3')
-    throw new Error('Strict recovery requires the owned qmd2.5.3 profile');
+  if (
+    selected.provenance.source !== 'owned' ||
+    selected.provenance.runtime?.qmdVersion !== PINNED_QMD_VERSION
+  )
+    throw new Error(`Strict recovery requires the owned qmd ${PINNED_QMD_VERSION} profile`);
   const bindings: RegistryBindings = {};
   bindDirectory(options.basePath, bindings, true);
   bindDirectory(options.exportDir, bindings, true);
@@ -185,7 +189,7 @@ export function inspectRecoveryQmdRegistry(
       throw new Error('Recovery registry path changed during inspection');
   }
   return {
-    profile: 'qmd-2.5.3',
+    profile: `qmd-${PINNED_QMD_VERSION}`,
     state: complete ? 'complete' : 'partial',
     tenantId: options.tenantId,
     registryPath,

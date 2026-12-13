@@ -17,6 +17,9 @@ function countsJson(counts: RemovalCounts): Record<string, number> {
     orphan_vectors: counts.orphanVectors,
     cache_rows: counts.cacheRows,
     file_rows: counts.fileRows,
+    metadata_rows: counts.metadataRows,
+    sync_rows: counts.syncRows,
+    transient_tables: counts.transientTables,
   };
 }
 

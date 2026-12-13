@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { verifyRuntime } from '../lib/runtime-inventory.mjs';
 
-/** qmd 2.5.3 parseCLI option metadata; parsing must match its greedy string values. */
+/** qmd 2.9.0 parseCLI option metadata; parsing must match its greedy string values. */
 const cliOptions = {
   index: { type: 'string' },
   context: { type: 'string' },
@@ -27,13 +27,27 @@ const cliOptions = {
   json: { type: 'boolean' },
   explain: { type: 'boolean' },
   collection: { type: 'string', short: 'c', multiple: true },
+  filter: { type: 'string' },
+  match: { type: 'string' },
+  'key-limit': { type: 'string' },
+  'key-offset': { type: 'string' },
+  'all-keys': { type: 'boolean' },
+  'value-limit': { type: 'string' },
+  'value-offset': { type: 'string' },
+  'all-values': { type: 'boolean' },
+  sort: { type: 'string' },
+  'min-count': { type: 'string' },
   name: { type: 'string' },
   mask: { type: 'string' },
+  glob: { type: 'string' },
   force: { type: 'boolean', short: 'f' },
   'max-docs-per-batch': { type: 'string' },
   'max-batch-mb': { type: 'string' },
+  timeout: { type: 'string' },
   pull: { type: 'boolean' },
   refresh: { type: 'boolean' },
+  progress: { type: 'boolean' },
+  'dry-run': { type: 'boolean' },
   l: { type: 'string' },
   from: { type: 'string' },
   'max-bytes': { type: 'string' },
@@ -48,6 +62,7 @@ const cliOptions = {
   http: { type: 'boolean' },
   daemon: { type: 'boolean' },
   port: { type: 'string' },
+  host: { type: 'string' },
 };
 
 export function assertOwnedTransportSupported(args) {

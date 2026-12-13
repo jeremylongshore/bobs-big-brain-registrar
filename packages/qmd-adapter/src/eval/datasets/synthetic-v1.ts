@@ -29,7 +29,8 @@ import type { EvalDataset } from '../eval-types.js';
  * reworded to make BM25 succeed.
  *
  * The `notes` on each query record the observed outcome at label time against
- * `@tobilu/qmd` 2.5.3 (the pinned workspace binary CI runs). See
+ * `@tobilu/qmd` 2.5.3; re-measured unchanged against 2.9.0, the pinned workspace
+ * binary CI now runs. See
  * `../ci-retrieval-ratchet.ts` for the gate and `./README-synthetic.md` for the
  * methodology + reproduction.
  */
@@ -237,7 +238,8 @@ export const SYNTHETIC_V1_DATASET: EvalDataset = {
 
 /**
  * The committed RATCHET baseline — the measured per-stratum Recall@10 this
- * dataset produces over the committed synthetic corpus with `@tobilu/qmd` 2.5.3.
+ * dataset produces over the committed synthetic corpus with `@tobilu/qmd` (measured
+ * on 2.5.3; every stratum identical on 2.9.0, 2026-12-13).
  *
  * These are MEASURED, not guessed:
  *   - lexical:  8/8 queries hit  → Recall@10 = 1.0

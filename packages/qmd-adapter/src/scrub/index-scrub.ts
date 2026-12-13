@@ -192,7 +192,7 @@ function dryRunFile(path: string, kind: IndexFileKind, ctx: PlanContext, report:
   const db = openForDryRun(path);
   try {
     prepareVec(db, kind);
-    const problems = checkSchema(db, kind.schema);
+    const problems = checkSchema(db, kind.schema, kind.strict);
     if (problems.length > 0) {
       report.status = 'schema_refused';
       report.errors.push(...problems);
@@ -267,7 +267,7 @@ function liveScrubFile(
   const db = openForScrub(path, opts.busyTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS);
   try {
     prepareVec(db, kind);
-    const problems = checkSchema(db, kind.schema);
+    const problems = checkSchema(db, kind.schema, kind.strict);
     if (problems.length > 0) {
       report.status = 'schema_refused';
       report.errors.push(...problems);
