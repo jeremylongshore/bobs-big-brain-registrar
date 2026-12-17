@@ -867,6 +867,29 @@ describe('curator-cli holds', () => {
     expect(text(stdoutSpy)).not.toContain('dana.whitfield');
   });
 
+  it('refuses to resolve a hold as the review agent, and changes nothing', async () => {
+    const candidate = seedHeld();
+    const before = auditCount();
+    const code = await cli(
+      'resolve',
+      '--candidate-id',
+      candidate.id,
+      '--resolution',
+      'reject',
+      '--actor',
+      'teamkb-review-agent',
+      '--role',
+      'admin',
+      '--reason',
+      'duplicate',
+      '--json',
+    );
+    expect(code).toBe(3);
+    expect(text(stderrSpy)).toContain('only a person resolves a hold');
+    expect(statusOf(candidate.id)).toBe('quarantined');
+    expect(auditCount()).toBe(before);
+  });
+
   it('lists in plain text', async () => {
     const candidate = seedHeld();
     expect(await cli('list')).toBe(0);
