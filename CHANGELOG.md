@@ -76,6 +76,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`curator-cli holds resolve` refuses the review agent.** The command records
+  its actor as a human, and the review agent had used it to resolve six holds the
+  API refuses to let it resolve (`human_required`), leaving human-labelled receipts
+  for an agent's decisions. It now refuses `--actor teamkb-review-agent` with exit
+  3 and changes nothing, as the API does. Another `--actor` still works: the CLI
+  keeps the trust it gives whoever can run it against the store.
+
 - Include the repository's Apache-2.0 license text and package metadata in the
   standalone schema artifact, verified against the packed consumer fixture.
   No package publication or runtime adoption is included

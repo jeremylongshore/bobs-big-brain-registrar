@@ -214,11 +214,30 @@ function cmdList(opts: HoldsOpts, deps: CliDbDeps): number {
   });
 }
 
+/**
+ * The 014-AT-DECR review agent's actor id. Same value as the API's
+ * REVIEW_AGENT_ACTOR (apps/api/src/middleware/api-key-auth.ts), whose hold
+ * resolve route refuses it with 403 `human_required`.
+ */
+const REVIEW_AGENT_ACTOR = 'teamkb-review-agent';
+
 function cmdResolve(opts: HoldsOpts, deps: CliDbDeps): number {
   const candidateId = opts.values.get('--candidate-id')!.trim().toLowerCase();
   if (!UUID_PATTERN.test(candidateId)) {
     process.stderr.write('curator-cli holds resolve: --candidate-id must be a full UUID\n');
     return 2;
+  }
+  // This command records its actor as a human. The review agent once used it to
+  // resolve holds the API refuses to let it resolve, leaving 'human' receipts for
+  // an agent's decisions. Refuse that actor here as the API does. This blocks the
+  // named agent identity only: whoever can run this binary against the store can
+  // still pass another --actor, which is the operator trust this CLI already has.
+  if (opts.values.get('--actor')!.trim() === REVIEW_AGENT_ACTOR) {
+    process.stderr.write(
+      'curator-cli holds resolve: only a person resolves a hold. The review agent may ' +
+        'attach a recommendation (brain_hold_recommend); nothing was changed.\n',
+    );
+    return 3;
   }
   return withDb(deps, opts, opts.dryRun, 'holds resolve', (db) => {
     const result = resolveHold(

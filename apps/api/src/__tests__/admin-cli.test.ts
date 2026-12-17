@@ -57,6 +57,16 @@ describe('brain-admin', () => {
     vi.useRealTimers();
     return reg;
   };
+  // resolve() checks expiry against the clock at call time, so the fixed test
+  // clock must stay in place for the call too, not only while building.
+  const resolveAt = (secret: string, at = NOW) => {
+    vi.setSystemTime(at);
+    try {
+      return buildTokenRegistry({ tokensFile: tokens, revokedFile: revoked }).resolve(secret);
+    } finally {
+      vi.useRealTimers();
+    }
+  };
 
   it('init mints one owner admin token bound to the tenant, stored hashed and private', async () => {
     const r = await run(['init', '--tenant', 'acme', '--actor', 'alice']);
@@ -163,8 +173,8 @@ describe('brain-admin', () => {
       await run(['token', 'mint', '--actor', 'temp', '--tenant', 'acme', '--expires', '2d'])
     ).out[0]!;
     expect(stored()[0]!['expiresAt']).toBe('2026-12-14T12:00:00.000Z');
-    expect(registry(NOW).resolve(s)).toMatchObject({ actor: 'temp' });
-    expect(registry(NOW + 3 * 86_400_000).resolve(s)).toBeUndefined();
+    expect(resolveAt(s)).toMatchObject({ actor: 'temp' });
+    expect(resolveAt(s, NOW + 3 * 86_400_000)).toBeUndefined();
     expect((await run(['token', 'expire', '--actor', 'temp', '--at', '12h'])).code).toBe(0);
     expect(stored()[0]!['expiresAt']).toBe('2026-12-13T00:00:00.000Z');
     expect((await run(['token', 'expire', '--actor', 'nobody'])).code).toBe(1);
