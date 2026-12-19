@@ -76,6 +76,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Lifecycle and recategorize receipts name the token that made them.** `POST
+  /api/memories/:id/transition` and `/recategorize` forwarded the request body's `actor`
+  into the audit event, so any admin could file a receipt under another person's name.
+  Both now take the identity from the token, as promote, reject and the hold routes
+  already did. The body may still declare the actor type (`human`, `ai` or `system`); an
+  agent token is always recorded as `ai`. A body without `actor` is now accepted.
 - **`curator-cli holds resolve` refuses the review agent.** The command records
   its actor as a human, and the review agent had used it to resolve six holds the
   API refuses to let it resolve (`human_required`), leaving human-labelled receipts

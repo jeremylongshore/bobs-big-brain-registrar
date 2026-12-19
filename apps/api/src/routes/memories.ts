@@ -6,7 +6,14 @@ import { resolveWikiLinks } from '@qmd-team-intent-kb/curator';
 import { ApiError } from '../errors.js';
 import type { MemoryService } from '../services/memory-service.js';
 import { isAudienceVisibleToRole } from '@qmd-team-intent-kb/common';
-import { readerRoleOf } from '../middleware/api-key-auth.js';
+import { readerRoleOf, stampedActor } from '../middleware/api-key-auth.js';
+
+/** The actor type a request body declared, if any; the identity is never read from it. */
+function declaredTypeOf(claimed: unknown): unknown {
+  return claimed !== null && typeof claimed === 'object'
+    ? (claimed as { type?: unknown }).type
+    : undefined;
+}
 
 /**
  * Enforce token→tenant binding on a single-record fetch (EPIC 0,
@@ -167,9 +174,13 @@ export function registerMemoryRoutes(
         // An admin may not transition (and so read back) an owner-only memory (K2).
         assertAudienceVisible(request, service.getById(id));
 
-        // Forward the rest of the body as the TransitionRequest
-        const { to: _to, ...transitionBody } = body;
-        const memory = service.transition(id, toParsed.data, transitionBody);
+        // Forward the rest of the body as the TransitionRequest, with the actor
+        // taken from the token: the receipt must name who really did it.
+        const { to: _to, actor: claimed, ...transitionBody } = body;
+        const memory = service.transition(id, toParsed.data, {
+          ...transitionBody,
+          actor: stampedActor(request, declaredTypeOf(claimed)),
+        });
         return reply.send(memory);
       } catch (err) {
         if (err instanceof ApiError) {
@@ -228,7 +239,14 @@ export function registerMemoryRoutes(
         const { id } = request.params as { id: string };
         // Same audience gate as transition: the response carries the memory (K2).
         assertAudienceVisible(request, service.getById(id));
-        const memory = service.recategorize(id, request.body);
+        const { actor: claimed, ...recategorizeBody } = (request.body ?? {}) as Record<
+          string,
+          unknown
+        >;
+        const memory = service.recategorize(id, {
+          ...recategorizeBody,
+          actor: stampedActor(request, declaredTypeOf(claimed)),
+        });
         return reply.send(memory);
       } catch (err) {
         if (err instanceof ApiError) {
