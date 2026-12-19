@@ -76,6 +76,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Search says when a tenant has no index on this server.** The qmd index is bound to one
+  tenant; a search for any other tenant returned an empty result that read like "no matches".
+  `POST /api/search` now answers such a tenant with `indexed: false` (and does not query the
+  index); a normally searched tenant's response is unchanged. Found because the tailnet canary's
+  probe tenant can never be searched, so its "proposal is not in curated search" check could not
+  fail.
 - **Lifecycle and recategorize receipts name the token that made them.** `POST
   /api/memories/:id/transition` and `/recategorize` forwarded the request body's `actor`
   into the audit event, so any admin could file a receipt under another person's name.

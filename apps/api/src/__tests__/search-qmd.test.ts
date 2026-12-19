@@ -82,6 +82,34 @@ describe('POST /api/search — qmd cited path', () => {
       snippet: row.memory.content,
     });
   });
+  it('answers a tenant the index is not bound to as not indexed, without querying it', async () => {
+    const row = seed('Caddy block', 0.9);
+    const qmd = Object.assign(new FakeQmd([row.hit]), { boundTenantId: 'team-alpha' });
+    app = buildApp({ db, qmdAdapter: qmd });
+    await app.ready();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/search',
+      payload: { query: 'caddy', tenantId: 'team-beta' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ hits: [], totalCount: 0, indexed: false });
+    expect(qmd.tenantIdSeen).toBe(false);
+  });
+  it('searches the bound tenant normally and does not mark it unindexed', async () => {
+    const row = seed('Caddy block', 0.9);
+    const qmd = Object.assign(new FakeQmd([row.hit]), { boundTenantId: 'team-alpha' });
+    app = buildApp({ db, qmdAdapter: qmd });
+    await app.ready();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/search',
+      payload: { query: 'caddy', tenantId: 'team-alpha' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().hits).toHaveLength(1);
+    expect(res.json().indexed).toBeUndefined();
+  });
   it('uses the current stored title rather than a filename-derived title', async () => {
     const row = seed('Current license decision', 1);
     app = buildApp({ db, qmdAdapter: new FakeQmd([row.hit]) });

@@ -35,6 +35,11 @@ export interface QmdCiteHit {
  * every tenant on the production qmd path (compile-then-govern-c5k).
  */
 export interface QmdQueryPort {
+  /**
+   * The one tenant this index serves, when the port is bound to one (the qmd
+   * adapter is). Search for any other tenant is answered as not indexed.
+   */
+  readonly boundTenantId?: string;
   query(
     queryText: string,
     scope?: SearchScope,
@@ -110,6 +115,21 @@ export class SearchService {
    */
   private async searchViaQmd(query: SearchQuery, readerRole: ReaderRole): Promise<SearchResult> {
     const nowIso = new Date().toISOString();
+    // An index bound to another tenant returns nothing for this one. Say so,
+    // instead of an empty result that reads like "no matches".
+    const indexedTenant = this.qmd!.boundTenantId;
+    if (indexedTenant !== undefined && query.tenantId !== indexedTenant) {
+      return {
+        hits: [],
+        totalCount: 0,
+        query: query.query,
+        scope: query.scope,
+        page: query.pagination.page,
+        pageSize: query.pagination.pageSize,
+        hasMore: false,
+        indexed: false,
+      };
+    }
     // Propagate the tenant scope so the cited path is isolated to the same
     // tenant the SQLite fallback filters by — closing the cross-tenant leak on
     // the production qmd path (EPIC 0, compile-then-govern-c5k).

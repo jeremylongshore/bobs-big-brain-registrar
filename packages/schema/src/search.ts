@@ -57,5 +57,11 @@ export const SearchResult = z.object({
   page: z.number().int().min(1),
   pageSize: z.number().int().min(1),
   hasMore: z.boolean(),
+  /**
+   * `false` when this server keeps no search index for the requested tenant, so
+   * the empty result means "not searchable here", not "nothing matched".
+   * Absent when the tenant is searched normally.
+   */
+  indexed: z.boolean().optional(),
 });
 export type SearchResult = z.infer<typeof SearchResult>;
