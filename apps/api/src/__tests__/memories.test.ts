@@ -200,7 +200,7 @@ describe('/api/memories', () => {
     expect(events[0]?.action).toBe('archived');
   });
 
-  it('POST /:id/transition with missing actor returns 400', async () => {
+  it('POST /:id/transition without a body actor is stamped with the request identity', async () => {
     const memory = makeMemory({ lifecycle: 'active' });
     memoryRepo.insert(memory);
 
@@ -209,7 +209,9 @@ describe('/api/memories', () => {
       url: `/api/memories/${memory.id}/transition`,
       payload: { to: 'deprecated', reason: 'Reason without actor' },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode).toBe(200);
+    // Loopback dev mode stamps the actor `dev`; the body never chooses it.
+    expect(auditRepo.findByMemory(memory.id).at(-1)?.actor).toEqual({ type: 'human', id: 'dev' });
   });
 
   it('transition to superseded with supersededBy succeeds', async () => {

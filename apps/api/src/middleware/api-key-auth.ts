@@ -53,6 +53,25 @@ export function isAgentRequest(request: Pick<FastifyRequest, 'agent' | 'actor'>)
   return request.agent === true || request.actor === REVIEW_AGENT_ACTOR;
 }
 
+/**
+ * The audit actor for a governed write, taken from the authenticated request.
+ * The caller may declare the actor TYPE (`human` by default, `ai` or `system`
+ * when it says so) but never the identity: `id` is the token's actor, and an
+ * agent token is always recorded as `ai`. Without this, a route that forwarded
+ * the body's `actor` let any admin file a receipt under someone else's name.
+ */
+export function stampedActor(
+  request: Pick<FastifyRequest, 'agent' | 'actor'>,
+  declaredType?: unknown,
+): { type: 'human' | 'ai' | 'system'; id: string } {
+  const type = isAgentRequest(request)
+    ? 'ai'
+    : declaredType === 'ai' || declaredType === 'system'
+      ? declaredType
+      : 'human';
+  return { type, id: request.actor ?? 'admin' };
+}
+
 /** Options that shape the auth/no-auth decision at boot. */
 export interface ApiKeyAuthOptions {
   /**
