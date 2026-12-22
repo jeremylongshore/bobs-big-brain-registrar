@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The pre-push check is now [affectest](https://github.com/jeremylongshore/affectest) (v0.1.2+ on
+  `PATH`) reading `.affectest.json`; `scripts/check-changed.sh` and its rule test are removed.
+  Same selection: a change inside `apps/*` or `packages/*` builds the workspace and tests that
+  package plus every package depending on it (checked against the old script: 13 packages for a
+  schema change); root config, lockfiles, `scripts/`, `tests/`, `.github/` and `.husky/` run the
+  full suite; documentation runs nothing. `pnpm check:changed` still works. The profile is pinned
+  in `.harness-hash`.
+
 ### Added
 
 - **The search canary can check dense coverage** (`canary --max-dense-pending

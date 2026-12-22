@@ -1,17 +1,52 @@
 #!/usr/bin/env sh
 # Git gives one line per pushed ref on stdin. Keep it so both steps can read it.
+# >>> affectest
+# Runs the tests this push touches, and the full suite when unsure.
+# Written by "affectest init". It tests the checked-out work tree, so a
+# pushed branch whose commit is not HEAD stops the push. Pushes to main or
+# master, tags and deletions are not checked.
+affectest_stdin=$(cat)
+affectest_head=$(git rev-parse --verify --quiet HEAD) || affectest_head=
+affectest_check=0
+affectest_block=0
+while read -r affectest_local_ref affectest_local_sha affectest_remote_ref _; do
+	case "$affectest_local_sha" in
+	*[!0]*) ;;
+	*) continue ;;
+	esac
+	case "$affectest_remote_ref" in
+	refs/heads/main | refs/heads/master) continue ;;
+	refs/heads/*) ;;
+	*) continue ;;
+	esac
+	if [ "$affectest_local_sha" = "$affectest_head" ]; then
+		affectest_check=1
+	else
+		echo "pre-push: ${affectest_local_ref#refs/heads/} is not the checked-out commit, and affectest tests only the checked-out work tree. Check it out and push again." >&2
+		affectest_block=1
+	fi
+done <<affectest_eof
+$affectest_stdin
+affectest_eof
+if [ "$affectest_block" = 1 ]; then
+	exit 1
+fi
+if [ "$affectest_check" = 1 ]; then
+	if ! command -v affectest >/dev/null 2>&1; then
+		echo "pre-push: affectest is not installed, so the changed tests cannot run" >&2
+		exit 1
+	fi
+	affectest changed </dev/null || exit $?
+fi
+if [ -n "$affectest_stdin" ]; then
+	exec <<affectest_eof
+$affectest_stdin
+affectest_eof
+else
+	exec </dev/null
+fi
+# <<< affectest
+
 pushed_refs=$(cat)
 
 printf '%s\n' "$pushed_refs" | .husky/beads-hook pre-push "$@"
-
-# Run the tests this push's changes touch (the full suite when unsure). Only
-# for a branch push: not for main, tags, deletions or the beads data ref.
-# Instant when this exact tree already passed. CI still runs everything.
-# Decided on the remote ref (third field): `git push origin HEAD` hands the hook
-# "HEAD" as the local ref, so a test on the local ref would skip that push.
-zero=0000000000000000000000000000000000000000
-if printf '%s\n' "$pushed_refs" | awk -v zero="$zero" '
-    $3 ~ /^refs\/heads\// && $3 != "refs/heads/main" && $2 != zero { found = 1 }
-    END { exit found ? 0 : 1 }'; then
-  bash scripts/check-changed.sh
-fi
