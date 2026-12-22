@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "base": "origin/main",
+  "ignore": ["000-docs/**", "docs/**", ".beads/**", "*.md", "LICENSE", "NOTICE", ".gitignore"],
+  "full_triggers": [
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    ".npmrc",
+    "tsconfig*.json",
+    "vitest*.ts",
+    "eslint.config.*",
+    "stryker*",
+    ".dependency-cruiser.cjs",
+    ".harness-hash*",
+    ".policy-hash",
+    ".affectest.json",
+    ".github/**",
+    ".husky/**",
+    "scripts/**",
+    "tests/**"
+  ],
+  "full": {
+    "build": [["pnpm", "-s", "build"]],
+    "run": [["pnpm", "-s", "test"]]
+  },
+  "rules": [
+    {
+      "name": "workspace packages",
+      "match": ["apps/**", "packages/**"],
+      "backend": "js-workspace",
+      "package_roots": ["apps/*", "packages/*"],
+      "build": [["pnpm", "-s", "build"]],
+      "run": [["pnpm", "exec", "vitest", "run", "--passWithNoTests", "{dirs}"]]
+    }
+  ]
+}
