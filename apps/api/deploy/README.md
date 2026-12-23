@@ -97,7 +97,14 @@ Without a tenant Compose stops before it creates anything.
 
 The port is published on `127.0.0.1:3847` only. The container runs as uid
 10001 with a read-only root filesystem, no capabilities and no new privileges.
-All state is in the named volume: back it up.
+All state is in the named volume `brain-api_brain-data`: back it up.
+
+`compose.yaml` fixes the project name (`name: brain-api`), so a second stack on
+the same host needs its own name on every command (`docker compose -p <name>
+…`). Its volume is then `<name>_brain-data`, and the commands below that name
+`brain-api_brain-data` need that name in its place. Give it its own
+`BRAIN_API_IMAGE` and `BRAIN_API_PUBLISH` too, and, with the HTTPS overlay, its
+own `BRAIN_API_SUBNET`, `BRAIN_API_PROXY_IP` and published ports.
 
 A signed image is built by `.github/workflows/release.yml` on release tags
 (`ghcr.io/jeremylongshore/bobs-big-brain-registrar-api:<tag>`, cosign keyless,
@@ -133,6 +140,15 @@ docker compose -f compose.yaml -f compose.tls.yaml --env-file brain-api.env \
   cp tls:/data/caddy/pki/authorities/local/root.crt ./brain-root.crt
 # then, for example: curl --cacert brain-root.crt https://brain.example.internal/api/health
 ```
+
+Give each client two things. First, a way to resolve `BRAIN_API_DOMAIN` to this
+server: a private name such as `brain.example.internal` needs an entry in your
+DNS or the client's hosts file. Second, the root certificate: `curl --cacert`
+as above, and for the plugin (a Node process) set
+`NODE_EXTRA_CA_CERTS=/path/to/brain-root.crt` in the environment it starts
+from. At start Caddy logs an error, `failed to install root certificate`: it
+tries to add the root to its own container's trust store, which is read-only.
+The certificate is still issued and served; the message is harmless.
 
 The API believes the client address Caddy forwards (`TEAMKB_TRUST_PROXY` is set
 to Caddy's fixed address on the private network the overlay creates), so each
@@ -196,8 +212,10 @@ curl -s -H "Authorization: Bearer $SECRET" http://127.0.0.1:3847/api/auth/whoami
 ```
 
 `GET /api/health` needs no token. It answers 200 when the database opens and 503
-otherwise; the image's `HEALTHCHECK` uses it. The `version` it reports is a
-fixed string in the code, not the release version.
+otherwise; the image's `HEALTHCHECK` uses it. The `version` it reports is the
+release version: in the image, the `BUILD_VERSION` file the build writes from
+the root `package.json`; from a source checkout, that `package.json` itself
+(`unknown` when neither is found).
 
 `smoke-image.sh <image>` runs all of these, plus a refused start without a
 tenant, a wrong-token 401, an authenticated search, a non-root check and
@@ -213,15 +231,18 @@ does not show them. Two steps, both on the server host:
 **1. A governance pass on a timer.** The plugin's `govern` command runs
 dedupe, policy, secret checks and promotion over every waiting candidate, with
 receipts. Admin captures are promoted; member captures move to the review queue.
-It needs the plugin from its `main` branch (the command is newer than the last
-release, 1.2.0) and Node 22.
+It needs Node 22 and a git checkout of the plugin at tag `v1.3.0` or later. The
+npm package `governed-second-brain@1.3.0` leaves out the file this command
+loads (`plugin-runtime/govern.cjs`), so an npm install can run it only from the
+next plugin patch release on.
 
 ```bash
 # once: a plugin checkout the server's user owns (its native modules are
 # installed into it on the first run)
-sudo git clone https://github.com/jeremylongshore/bobs-big-brain-plugin /opt/bobs-big-brain-plugin
+sudo git clone --branch v1.3.0 https://github.com/jeremylongshore/bobs-big-brain-plugin /opt/bobs-big-brain-plugin
 
-# container install: the data is in the compose volume (<project>_brain-data)
+# container install: the data is in the compose volume (<project>_brain-data;
+# brain-api_brain-data unless you set -p)
 sudo chown -R 10001:10001 /opt/bobs-big-brain-plugin
 docker run --rm --user 10001:10001 -e HOME=/tmp \
   -e TEAMKB_BASE_PATH=/var/lib/brain -e TEAMKB_TENANT_ID=your-team \

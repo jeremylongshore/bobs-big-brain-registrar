@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   schema change); root config, lockfiles, `scripts/`, `tests/`, `.github/` and `.husky/` run the
   full suite; documentation runs nothing. `pnpm check:changed` still works. The profile is pinned
   in `.harness-hash`.
+- **The server install guide (`apps/api/deploy/README.md`) matches what a fresh install
+  does.** The health `version` is the release version (`BUILD_VERSION` in the image, the root
+  `package.json` in a checkout), not a fixed string. The govern pass needs a git checkout of
+  the plugin at tag `v1.3.0` or later, because the npm 1.3.0 package lacks
+  `plugin-runtime/govern.cjs`. New notes: `compose.yaml` fixes the project name, so a second
+  stack on one host needs `-p` and its volume name changes; with `BRAIN_API_TLS=internal`,
+  clients need the domain to resolve and the root certificate (`NODE_EXTRA_CA_CERTS` for the
+  plugin), and Caddy's `failed to install root certificate` log line is harmless.
 
 ### Added
 
