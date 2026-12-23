@@ -175,6 +175,9 @@ Untested under a running systemd; treat this as a starting point.
 pnpm install --frozen-lockfile
 pnpm --filter @qmd-team-intent-kb/api... build
 pnpm --filter @qmd-team-intent-kb/api --prod deploy /opt/brain-api
+# The deployed tree carries the api package's manifest, not the root one, so
+# stamp the release version /api/health reports (as the image build does).
+node -p "require('./package.json').version" > /opt/brain-api/BUILD_VERSION
 
 # 2. Service user and configuration.
 sudo useradd --system --home-dir /var/lib/brain --shell /usr/sbin/nologin brain-api
@@ -214,8 +217,10 @@ curl -s -H "Authorization: Bearer $SECRET" http://127.0.0.1:3847/api/auth/whoami
 `GET /api/health` needs no token. It answers 200 when the database opens and 503
 otherwise; the image's `HEALTHCHECK` uses it. The `version` it reports is the
 release version: in the image, the `BUILD_VERSION` file the build writes from
-the root `package.json`; from a source checkout, that `package.json` itself
-(`unknown` when neither is found).
+the root `package.json`; on the bare-Linux install, the `BUILD_VERSION` file
+step 1 writes; from a source checkout, that `package.json` itself. It reads
+`unknown` when none is found, for example on a bare-Linux tree deployed without
+that step.
 
 `smoke-image.sh <image>` runs all of these, plus a refused start without a
 tenant, a wrong-token 401, an authenticated search, a non-root check and
@@ -232,14 +237,16 @@ does not show them. Two steps, both on the server host:
 dedupe, policy, secret checks and promotion over every waiting candidate, with
 receipts. Admin captures are promoted; member captures move to the review queue.
 It needs Node 22 and a git checkout of the plugin at tag `v1.3.0` or later. The
-npm package `governed-second-brain@1.3.0` leaves out the file this command
-loads (`plugin-runtime/govern.cjs`), so an npm install can run it only from the
-next plugin patch release on.
+npm package does not include the file this command loads
+(`plugin-runtime/govern.cjs`) yet: `governed-second-brain@1.3.0` leaves it out,
+so use a git checkout.
 
 ```bash
 # once: a plugin checkout the server's user owns (its native modules are
 # installed into it on the first run)
 sudo git clone --branch v1.3.0 https://github.com/jeremylongshore/bobs-big-brain-plugin /opt/bobs-big-brain-plugin
+# to move to a newer release later: sudo git -C /opt/bobs-big-brain-plugin fetch --tags,
+# sudo git -C /opt/bobs-big-brain-plugin checkout <tag>, then repeat the chown below
 
 # container install: the data is in the compose volume (<project>_brain-data;
 # brain-api_brain-data unless you set -p)
