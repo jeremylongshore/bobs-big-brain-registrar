@@ -236,15 +236,15 @@ does not show them. Two steps, both on the server host:
 **1. A governance pass on a timer.** The plugin's `govern` command runs
 dedupe, policy, secret checks and promotion over every waiting candidate, with
 receipts. Admin captures are promoted; member captures move to the review queue.
-It needs Node 22 and a git checkout of the plugin at tag `v1.3.0` or later. The
-npm package does not include the file this command loads
-(`plugin-runtime/govern.cjs`) yet: `governed-second-brain@1.3.0` leaves it out,
-so use a git checkout.
+It needs Node 22 and the plugin at version 1.3.1 or later: a git checkout at
+tag `v1.3.1`, as below, or the npm package `governed-second-brain@1.3.1`. The
+1.3.0 npm package leaves out the file this command loads
+(`plugin-runtime/govern.cjs`), so it cannot run it.
 
 ```bash
 # once: a plugin checkout the server's user owns (its native modules are
 # installed into it on the first run)
-sudo git clone --branch v1.3.0 https://github.com/jeremylongshore/bobs-big-brain-plugin /opt/bobs-big-brain-plugin
+sudo git clone --branch v1.3.1 https://github.com/jeremylongshore/bobs-big-brain-plugin /opt/bobs-big-brain-plugin
 # to move to a newer release later: sudo git -C /opt/bobs-big-brain-plugin fetch --tags,
 # sudo git -C /opt/bobs-big-brain-plugin checkout <tag>, then repeat the chown below
 
