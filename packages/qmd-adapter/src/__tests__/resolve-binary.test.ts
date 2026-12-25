@@ -11,6 +11,7 @@ import {
   QmdBinaryNotFoundError,
   resolveQmdBinary,
 } from '../executor/resolve-binary.js';
+import { PINNED_QMD_VERSION } from '../qmd-pin.js';
 
 /** Pure resolution: injected probe, no real filesystem. */
 describe('resolveQmdBinary (injected probe)', () => {
@@ -74,6 +75,7 @@ describe('resolveQmdBinary (injected probe)', () => {
     expect(err).toBeInstanceOf(QmdBinaryNotFoundError);
     const e = err as QmdBinaryNotFoundError;
     expect(e.message).toMatch(/qmd binary not found/);
+    expect(e.message).toContain(`npm install -g @tobilu/qmd@${PINNED_QMD_VERSION}`);
     expect(e.message).toContain('/home/x/.bun/bin/qmd');
     expect(e.message).toContain('PATH');
     expect(e.message).toContain(QMD_BIN_ENV);

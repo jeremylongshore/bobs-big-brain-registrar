@@ -1,6 +1,7 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
+import { PINNED_QMD_VERSION } from '../qmd-pin.js';
 
 /** Env var that pins the qmd binary explicitly (highest-priority discovery source). */
 export const QMD_BIN_ENV = 'TEAMKB_QMD_BIN';
@@ -115,7 +116,7 @@ export function resolveQmdBinary(options: ResolveQmdBinaryOptions = {}): Resolve
 
   throw new QmdBinaryNotFoundError(
     `qmd binary not found (searched: ${searched.join(', ')}). The search index cannot be ` +
-      `refreshed until it is available. Install it (bun add -g @tobilu/qmd) and either put it ` +
+      `refreshed until it is available. Install it (npm install -g @tobilu/qmd@${PINNED_QMD_VERSION}) and either put it ` +
       `on PATH or set ${QMD_BIN_ENV}=/absolute/path/to/qmd in the MCP server environment, ` +
       `then re-run.`,
     searched,

@@ -235,7 +235,9 @@ describe('authenticated reviewed staleness HTTP caller', () => {
 });
 
 // A separate OS process owns the real flock while the synchronous caller waits.
-async function holdLock(action = '', delayMs = 700) {
+// The hold must outlast the request's trip to the lock on a busy machine; with
+// `null` it lasts until the test calls release().
+async function holdLock(action = '', delayMs: number | null = 2000) {
   const child = spawn(
     '/usr/bin/flock',
     [
@@ -243,13 +245,17 @@ async function holdLock(action = '', delayMs = 700) {
       join(root, '.write.lock'),
       process.execPath,
       '-e',
-      `const fs = require('node:fs'); process.stdout.write('locked\\n'); setTimeout(() => { ${action} }, ${delayMs});`,
+      `const fs = require('node:fs'); process.stdout.write('locked\\n'); ${
+        delayMs === null
+          ? 'process.stdin.resume();'
+          : `setTimeout(() => { ${action} }, ${delayMs});`
+      }`,
     ],
-    { stdio: ['ignore', 'pipe', 'pipe'] },
+    { stdio: ['pipe', 'pipe', 'pipe'] },
   );
   const exited = once(child, 'exit');
   await once(child.stdout, 'data');
-  return { exited };
+  return { exited, release: () => child.stdin.end() };
 }
 
 describe('reviewed staleness failure boundaries', () => {
@@ -294,14 +300,15 @@ describe('reviewed staleness failure boundaries', () => {
   it('refuses actual flock contention, then succeeds after release', async () => {
     start();
     const before = snapshot();
-    const { exited } = await holdLock();
+    const { exited, release } = await holdLock('', null);
     expect((await request()).statusCode).toBe(409);
     expect(snapshot()).toEqual(before);
+    release();
     await exited;
     expect((await request()).statusCode).toBe(200);
   });
   it('refuses lock inode substitution during the wait', async () => {
-    start([token], true, 2500);
+    start([token], true, 10_000);
     const before = snapshot();
     const path = JSON.stringify(join(root, '.write.lock'));
     const { exited } = await holdLock(
@@ -310,15 +317,15 @@ describe('reviewed staleness failure boundaries', () => {
     expect((await request()).statusCode).toBe(409);
     await exited;
     expect(snapshot()).toEqual(before);
-  });
+  }, 20_000);
   it('refuses withdrawn approval after waiting for the lock', async () => {
-    start([token], true, 2500);
+    start([token], true, 10_000);
     const before = snapshot();
     const { exited } = await holdLock(`fs.unlinkSync(${JSON.stringify(approvalFile)});`);
     expect((await request()).statusCode).toBe(409);
     await exited;
     expect(snapshot()).toEqual(before);
-  });
+  }, 20_000);
   it('refuses replaced database without modifying its replacement', async () => {
     start();
     const before = snapshot();
