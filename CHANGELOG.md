@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- A damaged `revoked-actors.json` now stops the team API from starting, with a message naming the
+  file. Before, it logged a warning and started with nobody revoked, so anyone on the list whose
+  token was still registered got access back; the next `revoke-actor` or `brain-admin token revoke`
+  then overwrote the list and lost every earlier entry. A missing file still means nobody is
+  revoked. A damaged list is never overwritten, updates are written to a temporary file and renamed,
+  and `revoke-actor` answers `persisted: false` when access was cut off but the list could not be
+  updated (`brain-admin token revoke --api` then exits 1).
+
 ### Changed
 
 - The hold-expiry notifier says when its approval is the problem. A lapsed approval now returns

@@ -1,5 +1,5 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 /** What a token grants. `admin` may write/promote; `member` is read-only. */
@@ -410,53 +410,70 @@ export interface RevokedActorEntry {
   reason?: string;
 }
 
+/** The revocation list exists but cannot be trusted; the message names the file and the fix. */
+export class RevocationListError extends Error {
+  constructor(path: string, detail: string) {
+    super(
+      `revocation list ${path} is damaged (${detail}). It names the people whose access was ` +
+        'removed, so it is not ignored: restore it from a backup or repair it by hand.',
+    );
+    this.name = 'RevocationListError';
+  }
+}
+
+/**
+ * Read the revocation entries. Only a MISSING file means "nobody is revoked";
+ * a file that is unreadable, not JSON, not an array, or holds an entry without
+ * an actor throws {@link RevocationListError}.
+ */
+function readRevocations(path: string): RevokedActorEntry[] {
+  let raw: string;
+  try {
+    raw = readFileSync(path, 'utf8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return [];
+    throw new RevocationListError(path, `cannot be read: ${code ?? 'unknown error'}`);
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new RevocationListError(path, 'not valid JSON');
+  }
+  if (!Array.isArray(data)) throw new RevocationListError(path, 'not a JSON array');
+  data.forEach((item: unknown, index) => {
+    const actor =
+      typeof item === 'object' && item !== null ? (item as { actor?: unknown }).actor : undefined;
+    if (typeof actor !== 'string' || actor.length === 0) {
+      throw new RevocationListError(path, `entry ${index} names no actor`);
+    }
+  });
+  return data as RevokedActorEntry[];
+}
+
 /**
  * Read the durable revocation list and return the DISTINCT set of revoked
  * actors. The file is a JSON array of {@link RevokedActorEntry}.
  *
- * Fail-open-safe: a missing file (the normal first-run case) yields `[]`
- * silently; a present-but-unparseable file yields `[]` but LOGS a warning. A
- * revocation file is a safety add-on, not the primary auth gate — a corrupt
- * file must never stop the brain from booting, but the operator should know it
- * was ignored (a silently-dropped ban list is a security footgun).
+ * Fail-closed: a missing file (the normal first-run case) yields `[]`; a damaged
+ * one throws, which stops the server from starting. Ignoring it would hand
+ * access back to every revoked actor whose token is still registered.
  */
 export function loadRevokedActors(path: string | undefined): string[] {
   if (path === undefined || path === '') return [];
-  let raw: string;
-  try {
-    raw = readFileSync(path, 'utf8');
-  } catch {
-    return []; // no file yet = nothing revoked
-  }
-  try {
-    const data: unknown = JSON.parse(raw);
-    if (!Array.isArray(data)) throw new Error('revocation file is not a JSON array');
-    const actors = new Set<string>();
-    for (const item of data) {
-      if (!item || typeof item !== 'object') continue;
-      const actor = (item as Record<string, unknown>)['actor'];
-      if (typeof actor === 'string' && actor.length > 0) actors.add(actor);
-    }
-    return [...actors];
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    process.stderr.write(
-      `[teamkb-api] WARN: ignoring unparseable revocation file ${path}: ${msg}\n`,
-    );
-    return [];
-  }
+  return [...new Set(readRevocations(path).map((entry) => entry.actor))];
 }
 
 /**
  * Append one revocation to the durable list and return the entry written.
  *
- * Append-only semantics: the existing entries are read, the new one is pushed,
- * and the whole array is rewritten (so a concurrent reader always parses valid
- * JSON — never a torn half-write). A missing parent dir is created; a
- * missing-or-corrupt existing file is treated as an empty list so the append
- * still succeeds and heals a corrupt file forward without dropping the new
- * revocation. The file is written mode 0600 (it lists actor identities + free
- * -text reasons — no secrets, but no reason to be world-readable either).
+ * The existing entries are read, the new one is pushed, and the whole array is
+ * written to a temporary file renamed over the original, so a crash or a
+ * concurrent reader never sees half a list. A missing parent dir is created. A
+ * damaged list throws {@link RevocationListError} and is left as it is:
+ * rewriting it would silently drop every earlier revocation. The file is mode
+ * 0600 (actor identities and free-text reasons).
  */
 export function appendRevokedActor(
   path: string,
@@ -466,24 +483,16 @@ export function appendRevokedActor(
   const entry: RevokedActorEntry = { actor, revokedAt: new Date().toISOString() };
   if (reason !== undefined && reason !== '') entry.reason = reason;
 
-  let existing: RevokedActorEntry[] = [];
-  const raw = readFileSafe(path);
-  if (raw !== undefined) {
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        existing = parsed.filter(
-          (e): e is RevokedActorEntry =>
-            !!e && typeof e === 'object' && typeof (e as { actor?: unknown }).actor === 'string',
-        );
-      }
-    } catch {
-      existing = []; // corrupt existing file → heal forward, don't lose this revoke
-    }
-  }
-  existing.push(entry);
+  const entries = [...readRevocations(path), entry];
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(existing, null, 2)}\n`, { mode: 0o600 });
+  const temp = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temp, `${JSON.stringify(entries, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    renameSync(temp, path);
+  } catch (err) {
+    rmSync(temp, { force: true });
+    throw err;
+  }
   return entry;
 }
 

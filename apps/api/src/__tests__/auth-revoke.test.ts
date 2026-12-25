@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -186,6 +186,19 @@ describe('durable revoke-by-actor — POST /api/auth/revoke-actor', () => {
     expect((await reads(TIM_B)).statusCode).toBe(401);
     // Other actors are untouched.
     expect((await reads(MEMBER)).statusCode).not.toBe(401);
+  });
+
+  it('cuts access off but says so when the durable list is damaged, and leaves it alone', async () => {
+    writeFileSync(revokedFile, 'damaged{');
+    const res = await revokeActor(ADMIN, { actor: 'tim' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ revoked: 2, persisted: false });
+    expect((await reads(TIM_A)).statusCode).toBe(401);
+    expect(readFileSync(revokedFile, 'utf8')).toBe('damaged{');
+    // The next start refuses to run rather than readmit whoever the list named.
+    expect(() => buildApp({ db, silent: true, tokens: TOKENS, revokedFile })).toThrow(
+      /revocation list .* is damaged/,
+    );
   });
 
   it('persists the ban to the durable revocation file (survives a restart)', async () => {
