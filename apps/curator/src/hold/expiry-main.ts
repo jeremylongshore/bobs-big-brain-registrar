@@ -17,7 +17,17 @@ export async function holdExpiryMain(args: readonly string[]): Promise<number> {
   }
   const result = await runHoldExpiryWorker(args[1], args[2] === '--apply');
   process.stdout.write(JSON.stringify(result) + '\n');
-  return !result.ok ? 1 : result.reconciliationRequired.length ? 3 : 0;
+  if (result.refusalReason === 'approval_expired')
+    process.stderr.write(
+      `Approval expired at ${result.approvalExpiresAt}. No hold-expiry warning is being sent. Renew expiresAt in this configuration and in the notification adapter's.\n`,
+    );
+  else if (result.approvalExpiresSoon)
+    process.stderr.write(
+      `Approval ends at ${result.approvalExpiresAt}. Hold-expiry warnings stop then unless it is renewed.\n`,
+    );
+  if (!result.ok) return 1;
+  if (result.reconciliationRequired.length) return 3;
+  return result.approvalExpiresSoon ? 4 : 0;
 }
 function direct(): boolean {
   try {

@@ -63,6 +63,15 @@ const configSchema = z
   .strict();
 type WorkerConfig = z.infer<typeof configSchema>;
 
+/** How long before the approval lapses each run starts asking for a renewal. */
+export const APPROVAL_WARNING_MS = 3 * 24 * 60 * 60 * 1000;
+
+class ApprovalExpiredError extends Error {
+  constructor(readonly expiredAt: string) {
+    super('Worker approval expired');
+  }
+}
+
 function readConfig(path: string): WorkerConfig {
   if (!isAbsolute(path) || realpathSync(path) !== path) throw new Error('Invalid config path');
   const directory = statSync(dirname(path));
@@ -73,8 +82,8 @@ function readConfig(path: string): WorkerConfig {
   )
     throw new Error('Config directory must be private');
   const config = configSchema.parse(JSON.parse(readPrivateRecoveryFile(path, 65536)));
-  if (Date.parse(config.expiresAt) <= Date.now() || !isAbsolute(config.reviewExecutable))
-    throw new Error('Config is expired or invalid');
+  if (!isAbsolute(config.reviewExecutable)) throw new Error('Config is invalid');
+  if (Date.parse(config.expiresAt) <= Date.now()) throw new ApprovalExpiredError(config.expiresAt);
   return config;
 }
 function quote(value: string): string {
@@ -125,6 +134,12 @@ export interface HoldExpiryWorkerResult {
   plans?: HoldEscalationPlan[];
   reconciliationRequired: string[];
   error?: 'hold_expiry_worker_refused';
+  /** Set when the refusal is a lapsed approval: no warning is sent until it is renewed. */
+  refusalReason?: 'approval_expired';
+  /** The approval's end. Absent when the configuration could not be read. */
+  approvalExpiresAt?: string;
+  /** The approval ends within APPROVAL_WARNING_MS. The scan itself still ran. */
+  approvalExpiresSoon?: true;
 }
 
 /** One independently invoked scan; at most one NEW external attempt per invocation. */
@@ -143,6 +158,9 @@ export async function runHoldExpiryWorker(
   let lock: ReturnType<typeof acquireRecoveryWriteLock> | undefined;
   try {
     const config = readConfig(configPath);
+    result.approvalExpiresAt = config.expiresAt;
+    if (Date.parse(config.expiresAt) - Date.now() <= APPROVAL_WARNING_MS)
+      result.approvalExpiresSoon = true;
     const transportBinding = computeContentHash(
       JSON.stringify({
         tenantId: config.tenantId,
@@ -276,10 +294,14 @@ export async function runHoldExpiryWorker(
         result.ok = true;
       }
     }
-  } catch {
+  } catch (error) {
     result.ok = false;
     result.action = 'refused';
     result.error = 'hold_expiry_worker_refused';
+    if (error instanceof ApprovalExpiredError) {
+      result.refusalReason = 'approval_expired';
+      result.approvalExpiresAt = error.expiredAt;
+    }
     if (result.startedNew && !result.outcomeRecorded && result.attemptId)
       result.reconciliationRequired.push(result.attemptId);
   } finally {

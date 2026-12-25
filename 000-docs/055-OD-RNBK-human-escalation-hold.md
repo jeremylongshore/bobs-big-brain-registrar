@@ -430,7 +430,10 @@ invocations never blindly resend it. Changing an unknown outcome to delivered
 is not supported by ordinary replay. The worker reports reconciliation IDs and
 continues considering other eligible holds. CLI exit 3 indicates reconciliation
 is needed; exit 1 indicates refusal or cleanup failure. Neither means it is safe
-to resend. Retain receipts and provider evidence for an explicitly reviewed
+to resend. Exit 4 means the scan completed but the approval ends within three days;
+stderr gives the date. Once it lapses every run exits 1 with
+`"refusalReason":"approval_expired"` and **no hold-expiry warning is sent** until an
+operator renews `expiresAt`, here and in the adapter's own configuration if it has one. Retain receipts and provider evidence for an explicitly reviewed
 reconciliation procedure. A cleanup failure preserves any recorded outcome in
 the result instead of implying that delivery did not occur.
 
