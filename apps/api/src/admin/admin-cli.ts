@@ -44,7 +44,12 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { appendRevokedActor, hashToken, loadRevokedActors } from '../auth/token-registry.js';
+import {
+  appendRevokedActor,
+  hashToken,
+  loadRevokedActors,
+  RevocationListError,
+} from '../auth/token-registry.js';
 import {
   AuditRepository,
   CandidateRepository,
@@ -143,7 +148,7 @@ export async function runAdmin(
       io.err('run "brain-admin help" for usage');
       return 2;
     }
-    if (error instanceof RefusedError) {
+    if (error instanceof RefusedError || error instanceof RevocationListError) {
       io.err(`brain-admin: ${error.message}`);
       return 1;
     }
@@ -597,6 +602,12 @@ async function cmdRevoke(flags: Flags, io: AdminIo, env: NodeJS.ProcessEnv): Pro
   const body = await response.text();
   if (!response.ok) {
     throw new RefusedError(`server answered ${response.status}: ${body.slice(0, 200)}`);
+  }
+  if (/"persisted"\s*:\s*false/.test(body)) {
+    throw new RefusedError(
+      `${actor} is cut off on the running server, but the server could not update its revocation ` +
+        'list, so this will not survive a restart. Repair the list, then run this again.',
+    );
   }
   io.err(`server revoked ${actor}: ${body.slice(0, 200)}`);
   return 0;

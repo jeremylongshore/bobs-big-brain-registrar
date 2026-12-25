@@ -106,7 +106,8 @@ export function registerAuthRoutes(
           'immediately, and appends the actor to the durable revocation list so ' +
           'the ban survives a restart. Needs no plaintext secret — the revoke ' +
           'path for hashed-at-rest tokens (a stolen laptop). Admin-only. Returns ' +
-          '`{ revoked: <count> }` — the number of live records cut off.',
+          '`{ revoked: <count> }` — the number of live records cut off. If the ' +
+          'durable list could not be updated, also `persisted: false` and a message.',
       },
     },
     async (request, reply) => {
@@ -138,6 +139,13 @@ export function registerAuthRoutes(
             { err: msg, revokedFile },
             'revoke-actor: in-memory revoke succeeded but persisting to the revocation file failed',
           );
+          return reply.send({
+            revoked,
+            persisted: false,
+            message:
+              'Access is cut off now, but the revocation list could not be updated, so this will ' +
+              'not survive a restart. Repair the list (see the server log), then send this again.',
+          });
         }
       }
       return reply.send({ revoked });

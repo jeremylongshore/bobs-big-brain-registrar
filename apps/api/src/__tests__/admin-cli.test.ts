@@ -225,6 +225,27 @@ describe('brain-admin', () => {
     );
     expect(refused.code).toBe(1);
     expect(refused.err.join('\n')).toContain('403');
+    const notDurable = (async () =>
+      new Response('{"revoked":2,"persisted":false}', { status: 200 })) as typeof fetch;
+    const partial = await run(
+      ['token', 'revoke', '--actor', 'tim', '--api', 'http://127.0.0.1:3847'],
+      { fetch: notDurable },
+    );
+    expect(partial.code).toBe(1);
+    expect(partial.err.join('\n')).toContain('will not survive a restart');
+  });
+
+  it('refuses to revoke or list over a damaged revocation list, and leaves it alone', async () => {
+    writeFileSync(revoked, 'damaged{');
+    for (const args of [
+      ['token', 'revoke', '--actor', 'tim'],
+      ['token', 'list'],
+    ]) {
+      const r = await run(args);
+      expect(r.code).toBe(1);
+      expect(r.err.join('\n')).toMatch(/revocation list .* is damaged/);
+    }
+    expect(readFileSync(revoked, 'utf8')).toBe('damaged{');
   });
 
   it('list shows id, status and scope, never a hash; flags plaintext records', async () => {

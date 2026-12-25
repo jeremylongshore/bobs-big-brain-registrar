@@ -1,5 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -13,6 +21,7 @@ import {
   buildTokenRegistry,
   loadRevokedActors,
   appendRevokedActor,
+  RevocationListError,
   type TokenRecord,
   type RevokedActorEntry,
 } from '../auth/token-registry.js';
@@ -344,9 +353,27 @@ describe('durable revocation list (revoke-by-actor persistence — jfv.6.2)', ()
     expect(loadRevokedActors(file).sort()).toEqual(['ope', 'tim']);
   });
 
-  it('loadRevokedActors fails OPEN on an unparseable file (returns [], does not throw)', () => {
-    writeFileSync(file, 'this is not json{');
-    expect(loadRevokedActors(file)).toEqual([]);
+  it.each([
+    ['not JSON', 'this is not json{'],
+    ['zero bytes', ''],
+    ['not an array', '{"actor":"tim"}'],
+    ['an entry without an actor', '[{"actor":"tim"},{"revokedAt":"2026-07-09T00:00:00.000Z"}]'],
+  ])('a damaged list (%s) stops the start and is never overwritten', (_label, content) => {
+    writeFileSync(file, content);
+    expect(() => loadRevokedActors(file)).toThrow(/is damaged .*restore it from a backup/);
+    expect(() =>
+      buildTokenRegistry({
+        records: [{ token: 'tim-token', actor: 'tim', role: 'member' }],
+        revokedFile: file,
+      }),
+    ).toThrow(RevocationListError);
+    expect(() => appendRevokedActor(file, 'ope')).toThrow(RevocationListError);
+    expect(readFileSync(file, 'utf8')).toBe(content);
+  });
+
+  it('an unreadable list is damaged, not missing', () => {
+    mkdirSync(file); // reading a directory fails with EISDIR for every user, root included
+    expect(() => loadRevokedActors(file)).toThrow(/cannot be read: EISDIR/);
   });
 
   it('appendRevokedActor writes an entry (append-only) and is readable back', () => {
@@ -363,12 +390,11 @@ describe('durable revocation list (revoke-by-actor persistence — jfv.6.2)', ()
     expect(loadRevokedActors(file).sort()).toEqual(['ope', 'tim']);
   });
 
-  it('appendRevokedActor heals a corrupt existing file forward (does not lose the new revoke)', () => {
-    writeFileSync(file, 'garbage-not-json');
+  it('appendRevokedActor leaves no temporary file and keeps mode 0600', () => {
     appendRevokedActor(file, 'tim');
-    const onDisk = JSON.parse(readFileSync(file, 'utf8')) as RevokedActorEntry[];
-    expect(onDisk).toHaveLength(1);
-    expect(onDisk[0]!.actor).toBe('tim');
+    appendRevokedActor(file, 'ope');
+    expect(readdirSync(dir)).toEqual(['revoked-actors.json']);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 
   it('buildTokenRegistry applies a persisted revocation at boot (the R2 restart guarantee)', () => {
