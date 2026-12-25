@@ -16,7 +16,8 @@ import {
 } from '@qmd-team-intent-kb/store';
 import { inspectRecoveryStore } from '../recovery/filesystem-boundary.js';
 import { placeHold, expireHolds, recommendOnHold } from '../hold/hold.js';
-import { runHoldExpiryWorker } from '../hold/expiry-worker.js';
+import { APPROVAL_WARNING_MS, runHoldExpiryWorker } from '../hold/expiry-worker.js';
+import { holdExpiryMain } from '../hold/expiry-main.js';
 import { makeCandidate, TENANT } from './fixtures.js';
 import { scaled } from '@qmd-team-intent-kb/test-fixtures';
 
@@ -221,13 +222,44 @@ describe('independent hold expiry worker on disposable stores', () => {
     config.expiresAt = '2000-01-01T00:00:00.000Z';
     save();
     const before = state();
-    expect((await runHoldExpiryWorker(configPath, true)).ok).toBe(false);
+    expect(await runHoldExpiryWorker(configPath, true)).toMatchObject({
+      ok: false,
+      action: 'refused',
+      refusalReason: 'approval_expired',
+      approvalExpiresAt: '2000-01-01T00:00:00.000Z',
+    });
     config.expiresAt = '2099-01-01T00:00:00.000Z';
     config.store = { ...inspectRecoveryStore(db.name), databaseInode: 0 };
     save();
-    expect((await runHoldExpiryWorker(configPath, true)).ok).toBe(false);
+    const changedStore = await runHoldExpiryWorker(configPath, true);
+    expect(changedStore.ok).toBe(false);
+    expect(changedStore.refusalReason).toBeUndefined();
     expect(state()).toEqual(before);
     expect(callCount()).toBe(0);
+  });
+  it.each([
+    ['expired', -1000, 1, /Approval expired at .* No hold-expiry warning is being sent/],
+    ['about to end', APPROVAL_WARNING_MS - 60_000, 4, /Approval ends at /],
+    ['not close to its end', APPROVAL_WARNING_MS + 60_000, 0, null],
+  ] as const)('CLI says so when the approval is %s', async (_name, offset, code, message) => {
+    config.expiresAt = new Date(Date.now() + offset).toISOString();
+    save();
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    expect(await holdExpiryMain(['--config', configPath])).toBe(code);
+    const written = stderr.mock.calls.map(([text]) => String(text)).join('');
+    if (message) expect(written).toMatch(message);
+    else expect(written).toBe('');
+  });
+  it('still sends the warning on the last days of an approval', async () => {
+    config.expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    save();
+    expect(await runHoldExpiryWorker(configPath, true)).toMatchObject({
+      ok: true,
+      action: 'attempted',
+      approvalExpiresSoon: true,
+    });
+    expect(callCount()).toBe(1);
   });
   it('records a separate final attempt and permits the ordinary expiry sweep without promoting', async () => {
     const repos = repositories();
